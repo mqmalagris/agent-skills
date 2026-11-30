@@ -3,6 +3,7 @@
 All notable changes to this collection are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the collection follows [SemVer](https://semver.org). See [VERSIONING.md](VERSIONING.md) for the per-skill vs collection model.
 
 ## [Unreleased]
+- security-audit: require a six-part boundary statement per finding, add a no-severity needs-validation advisory for facts outside the repo, HIGH/MEDIUM severity anchors, and AI/LLM/MCP checks (ideas adapted from cloudflare/security-audit-skill)
 
 ## [0.15.0] - 2026-11-06
 
