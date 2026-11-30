@@ -1,6 +1,6 @@
 ---
 name: security-audit
-description: "Focused security review of a CHANGE (a diff, a branch, a PR), layered on the wstg-security-testing skill. Finds HIGH-CONFIDENCE, concretely exploitable vulnerabilities the change newly introduces (injection, broken authn/authz, secrets and data exposure, unsafe deserialization, crypto misuse, SSRF) and audits dependencies when a lockfile moved, using the repo's own package manager. Runs as Check 7 of /implementation-review, and standalone when the user says 'review this diff for security', 'is this change safe', 'security-check my PR', 'threat check this branch', or before shipping something that touches auth, user input, secrets, or untrusted data. NOT for whole-codebase or posture audits ('audit this repo', 'is my app secure', 'find every IDOR', 'auditoria de seguranca') — this skill is diff-scoped and its precedents suppress absence-shaped findings, so on a codebase-wide ask it can report clean on a vulnerable repo; route those to /wstg mode 2. Maps findings to WSTG IDs via /wstg, then reports only findings with a concrete exploit path, never theoretical noise."
+description: "Focused security review of a CHANGE (a diff, a branch, a PR), layered on the wstg-security-testing skill. Finds HIGH-CONFIDENCE, concretely exploitable vulnerabilities the change newly introduces (injection, broken authn/authz, secrets and data exposure, unsafe deserialization, crypto misuse, SSRF, LLM tool and MCP authority flaws) and audits dependencies when a lockfile moved, using the repo's own package manager. Runs as Check 7 of /implementation-review, and standalone when the user says 'review this diff for security', 'is this change safe', 'security-check my PR', 'threat check this branch', or before shipping something that touches auth, user input, secrets, or untrusted data. NOT for whole-codebase or posture audits ('audit this repo', 'is my app secure', 'find every IDOR', 'auditoria de seguranca') — this skill is diff-scoped and its precedents suppress absence-shaped findings, so on a codebase-wide ask it can report clean on a vulnerable repo; route those to /wstg mode 2. Maps findings to WSTG IDs via /wstg, then reports only findings with a concrete exploit path, never theoretical noise."
 ---
 
 # Security Audit
@@ -40,6 +40,17 @@ Those rules are correct **for change review**, where noise trains the reader to 
 
 A finding is worth reporting when you can name the untrusted input, trace it to the dangerous sink, and describe the attack in a sentence. If you cannot do that, it is a hunch, and a hunch in a security report is noise that trains the reader to skip the whole thing.
 
+Not every bug has a sink. A missing ownership check, a skipped step in a flow, or a tool that acts with the wrong identity has no query or shell at the end. So state every finding as the **boundary it crosses**, all six parts:
+
+1. **Who**: the lower-trust principal (anonymous caller, another tenant, a user with a weaker role, content an attacker wrote).
+2. **Sends**: the input, action, or resource selector they control.
+3. **Should stop it**: the check that is meant to reject, scope, or bind it.
+4. **Crosses**: which boundary gets passed (authn, tenant, role, ownership, trust in stored data).
+5. **Reaches**: the affected principal or resource.
+6. **Result**: what actually happens, stated no stronger than the code shows.
+
+If you cannot fill all six, you do not have a finding. Drop it. A missing best practice with no affected principal or resource fails part 5 by definition.
+
 Score every candidate before reporting it:
 
 | Confidence | Meaning | Action |
@@ -48,6 +59,17 @@ Score every candidate before reporting it:
 | 0.8 to 0.9 | Clear known-bad pattern with a real trigger | Report |
 | 0.7 to 0.8 | Suspicious, needs specific conditions to fire | Report only if HIGH impact |
 | below 0.7 | Speculative | Drop it, do not mention it |
+
+### When the deciding fact is outside the repo
+
+Confidence measures how sure you are about the code. Some candidates are unclear for a different reason: the code path is real and traced, but the one fact that decides it lives outside the repository. Examples: whether a route sits behind an access gateway, a proxy strips a header, a dashboard setting enables a check, or a binding points at a shared store.
+
+Do not guess that fact either way, and do not drop the candidate as low confidence. Report it as **needs validation**:
+
+- Use this only when the source trace is complete and exactly one outside fact decides it. If the source itself refutes the path, drop it. This is not a parking place for hunches.
+- Name the missing fact precisely, and give one safe check the owner can do to settle it (read a config, look at a dashboard setting). Never suggest probing a live deployment.
+- Give it **no severity**. It is advisory and never blocks the commit gate.
+- At most two per review. More than that means the scope needs a real audit (`/security-audit-full`), not a commit gate.
 
 ---
 
@@ -67,6 +89,12 @@ Whichever scope resolves, extend it to the **trust boundary it lands in**: a one
 - **Session (SESS):** session fixation, JWT flaws.
 - **Secrets and data exposure (CONF):** hardcoded keys/tokens/passwords, secrets or PII in logs, sensitive data in an API response or debug output.
 - **Crypto and code execution (CRYP):** `Math.random()` for tokens, static IV, ECB mode, weak password hashing, cert-validation bypass, unsafe deserialization, `eval` on dynamic input, SSRF where the attacker controls host or protocol.
+- **AI, LLM, and MCP (no WSTG ID, tag `AI`):** WSTG has no category for these, so check them directly whenever the diff touches prompt assembly, tool or MCP handlers, retrieval, or agent memory:
+  - **Tool arguments reaching a sink.** Model-produced arguments go to a query, file path, URL fetch, or shell with no validation in the handler. A tool schema narrows shape; it does not make a path safe or a query scoped.
+  - **Confused deputy.** The handler acts with the service's own credential or binding and never re-checks that the calling user may do this exact thing to this exact resource. A shared credential with an enforced per-user filter is fine.
+  - **Metadata treated as permission.** A tool description, resource metadata, or an MCP peer's schema decides what is allowed. Those can guide the model; only a deterministic check in code can grant anything.
+  - **Context bleed.** One user's content, history, or retrieved documents can enter another user's context, because a query, cache key, or index lacks the tenant or owner filter.
+  - **Prompt injection alone is not a finding.** Report it only when attacker-written content gets past a check in code: it reaches another principal, triggers an action the victim did not ask for, or discloses data the attacker cannot read directly. A guardrail prompt is not a security boundary.
 
 ---
 
@@ -139,9 +167,19 @@ Findings, most severe first:
 - Severity: HIGH
 - Confidence: 0.9
 - Category: sql_injection
+- Boundary: an unauthenticated caller sends `id`; the query builder should parameterize it; raw interpolation crosses into the database; every row of `users` is reachable; the response returns all users.
 - Description: `userId` from the request query is interpolated directly into the SQL string, no parameterization.
 - Exploit: GET /users?id=1 OR 1=1 returns every user; a UNION payload reads adjacent tables.
 - Fix: use the parameterized query builder already used in `api/orders.ts:88`.
+```
+
+A needs-validation item has no severity, no confidence score, and no exploit:
+
+```
+# Needs validation 1: admin route reachable without a gateway?: `src/routes/admin.ts:12`
+- Boundary: an unauthenticated caller sends GET /admin/export; the only check would be an access gateway in front of the Worker; none is in the repo; all users' notes are reachable.
+- Missing fact: whether `/admin/*` sits behind an access gateway in the deployed zone.
+- Owner check: open the zone's access policy list and confirm a policy covers `/admin/*`.
 ```
 
 For the commit-gate synthesis inside `implementation-review`, collapse to the house line format:
@@ -151,15 +189,27 @@ Check 7 · Security
   ✓ No vulnerabilities in the diff
   ✗ `api/users.ts:42` SQL injection (HIGH, WSTG-INPV-05): `userId` interpolated into query, use the parameterized builder
   ⚠ lockfile changed, `pip-audit` unavailable, run your dependency auditor (added: requests 2.19.1)
+  ⚠ needs validation `src/routes/admin.ts:12`: unauthenticated route, unclear if a gateway covers `/admin/*`; check the zone's access policies
 ```
 
-**Severity:** HIGH is directly exploitable (RCE, data breach, auth bypass). MEDIUM needs specific conditions but has real impact. LOW is lower-impact or defense-in-depth. In the commit gate, HIGH and MEDIUM block; LOW is advisory. Report MEDIUM only when it is obvious and concrete.
+**Severity.** In the commit gate HIGH and MEDIUM block and LOW is advisory, so get the line between them right. Anchor on what the change demonstrably lets someone do:
+
+| Severity | Anchor |
+|---|---|
+| HIGH | Fully defeats an explicit security check with real consequences: authentication bypass, cross-tenant read or write, stored script running for other users, code execution, secrets exposed to a caller who should not have them |
+| MEDIUM | A real boundary crossed, but with a narrow blast radius, uncommon preconditions, or effects confined to a small set of resources |
+| LOW | Disclosure of non-secret internals, or an effect that takes sustained effort for little gain |
+
+The HIGH vs MEDIUM test: does the result **fully defeat** a check that protects something with real consequences, or only **weaken** it? If you cannot state the concrete damage in one sentence, the severity is lower than it feels. Severity never exceeds the Result in the boundary statement. Report MEDIUM only when it is obvious and concrete.
 
 ---
 
 ## Anti-patterns
 
 - Do not report a finding without a concrete exploit path. If you cannot describe the attack in a sentence, it does not go in the report.
+- Do not report a finding whose boundary statement has a blank part.
+- Do not use needs validation for a hunch, and never give it a severity or let it block.
+- Do not guess deployment, proxy, or dashboard behavior that is not in the repo; that is what needs validation is for.
 - Do not audit pre-existing issues the diff merely sits near.
 - Do not fail the review when the dependency auditor is missing. Degrade to an advisory flag.
 - Do not flag client-side auth, framework-safe XSS, or trusted env vars, the precedents exist so the review stays credible.
