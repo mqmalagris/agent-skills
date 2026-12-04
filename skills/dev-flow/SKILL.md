@@ -1,6 +1,6 @@
 ---
 name: dev-flow
-description: Route a dev task through the right subset of the canonical skill chain (adhd → grill-me → to-prd → compass → blueprint → code → review-pass → pr-craft), matching ceremony to stakes. Detects the task tier (bug / feature / architecture / design / client), shows the exact chain it will run and what it skips, confirms, then drives the sub-skills in order — pausing where each needs user input. Use when the user says "start a feature", "new feature", "kickoff", "route this through the workflow", "run the chain", "which skills for this", "design this but do not build it", "spec it out, no code", or /dev-flow. NOT for tasks already mid-chain (a PRD/plan exists) — invoke the specific next skill instead.
+description: Route a dev task through the right subset of the canonical skill chain (adhd → grill-me → to-prd → compass → blueprint → code → review-pass → pr-craft → babysit-prs), matching ceremony to stakes. Detects the task tier (bug / feature / architecture / design / client), shows the exact chain it will run and what it skips, confirms, then drives the sub-skills in order — pausing where each needs user input. Use when the user says "start a feature", "new feature", "kickoff", "route this through the workflow", "run the chain", "which skills for this", "design this but do not build it", "spec it out, no code", or /dev-flow. NOT for tasks already mid-chain (a PRD/plan exists) — invoke the specific next skill instead.
 ---
 
 # dev-flow
@@ -16,7 +16,7 @@ Executor note: this is a prompt, not a script. Sub-skills still pause for user i
 3. **Print the plan** — the ordered stage list for that tier, each stage marked RUN or SKIP with a one-line reason. Honor each sub-skill's own skip rules (e.g. grill-me skips single-file changes; to-prd skips bug fixes). Reflect those in the SKIP reasons. Lead with the isolation decision (worktree name, or why skipped).
 4. **Confirm** — user says go / edit / abort. Accept partial edits ("skip the PRD", "add adhd", "no worktree"). Record exactly what they approved.
 5. **Drive** — invoke each RUN stage via the Skill tool, in order. After each returns, checkpoint: report what it produced (file path, decision, diff), then start the next. Stop and surface if a stage can't proceed (fuzzy scope → route back to grill-me; unsettled architecture → route to compass).
-6. **Close** — after the last stage, one-line summary of artifacts produced (intent path, PRD path, ADR path, plan path, PR URL). Every stage that ran should have left a numbered file behind; a stage that ran and produced nothing readable is a gap worth naming here. If you entered a worktree in step 1, `ExitWorktree` with `keep` (never `remove` — the branch holds your commits and the pushed PR).
+6. **Close** — after the last stage other than babysit-prs (usually pr-craft; blueprint when a design run stops there, or wherever the user cut the run short), one-line summary of artifacts produced (intent path, PRD path, ADR path, plan path, PR URL). Every stage that ran should have left a numbered file behind; a stage that ran and produced nothing readable is a gap worth naming here. Then, if `babysit-prs` is RUN, invoke it on the PR (or the whole stack) as the last act of the run; it loops on its own until the merge. If you entered a worktree in step 1, `ExitWorktree` with `keep` (never `remove` — the branch holds your commits and the pushed PR), but **not before the merge** when babysit-prs is RUN: its fixes land in this worktree, on this branch. Exit once it reports MERGED or CLOSED; when babysit-prs is SKIP, exit right after the summary.
 
 ## Tiers
 
@@ -24,10 +24,10 @@ Detect from the task. When in doubt, pick the lower-ceremony tier and let the us
 
 | Tier | Signal | Chain |
 |------|--------|-------|
-| **bug** | obvious cause, single-file, spike, throwaway | code → review-pass `quick` → pr-craft |
-| **feature** | multi-file, some design surface, user-visible | grill-me → to-prd → blueprint → code → review-pass → pr-craft |
-| **architecture** | new subsystem, public API, hard-to-reverse decision, schema, "how should I structure X" | adhd → grill-me → to-prd → compass → blueprint → code → review-pass → pr-craft |
-| **design** | design only, no implementation: "design this", "don't build it yet", "spec it out", "architecture only", "no code" | adhd → grill-me → to-prd → compass → blueprint → pr-craft (docs-only) |
+| **bug** | obvious cause, single-file, spike, throwaway | code → review-pass `quick` → pr-craft → babysit-prs (optional) |
+| **feature** | multi-file, some design surface, user-visible | grill-me → to-prd → blueprint → code → review-pass → pr-craft → babysit-prs |
+| **architecture** | new subsystem, public API, hard-to-reverse decision, schema, "how should I structure X" | adhd → grill-me → to-prd → compass → blueprint → code → review-pass → pr-craft → babysit-prs |
+| **design** | design only, no implementation: "design this", "don't build it yet", "spec it out", "architecture only", "no code" | adhd → grill-me → to-prd → compass → blueprint → pr-craft (docs-only); babysit-prs SKIP |
 | **client** | client-services work, delivery for a paying stakeholder | wrap the feature/architecture chain in cagan-check: kickoff (before) + review (before PR) |
 
 ### Design tier
@@ -58,6 +58,13 @@ commits to it, a scoping exercise for a client.
 - **compass** (architect/ADR) — only if an architectural decision is unsettled and hard-to-reverse. Skip if convention already dictates the shape.
 - **parallel-worktrees** — two uses here, both governed by that skill: (a) **run-level isolation** — the `EnterWorktree` step 1 above, so this run doesn't collide with a separately-launched agent on the same repo; (b) **intra-stage fan-out** — when a stage (usually **code**) splits into independent slices on disjoint files, it handles the go/no-go, file partitioning, subagent isolation, and integration. Not a chain stage itself; a primitive any stage can invoke.
 - **review-pass**: the whole review tail as ONE stage. It owns the run / code-review / implementation-review / security-audit gates and returns a single merged, deduped, ranked go/no-go verdict instead of four separate reports. **Don't restate its gates here.** They used to be duplicated in this file and the two copies drifted (this file said "SKIP implementation-review on the bug tier", review-pass said "always"). One owner, one policy. Pass the depth, `quick` for the bug tier and the default for feature/architecture, and let review-pass decide what each depth runs. RUN whenever the chain produced a diff; SKIP only for a docs-only or throwaway change with nothing to review.
+- **babysit-prs** — the review-to-merge stage, the last one in a run. pr-craft opens the PR, and without this stage nothing in the chain answers review threads, bot comments or red CI before a human merges. Gate:
+  - **RUN** by default on feature, architecture and client when the repo has CI or an automated reviewer (`gh pr checks`, or a configured bot). No CI and no bot means there is nothing to babysit: SKIP and say so.
+  - **Optional** on bug: offer it, default SKIP unless the user wants it.
+  - **SKIP** on design: a docs-only PR gets human prose review, not fix passes.
+  - **Print it as its own RUN/SKIP line**, and say in the reason that it auto-posts "addressed in `<sha>`" replies and resolves threads under the user's name. The user's go at step 4 is the approval for those factual replies, and only those; anything babysit-prs marks NEEDS-HUMAN still comes back to the user.
+  - **Stacked PRs:** one babysit-prs loop watches every PR in the stack, not one loop per PR.
+  - **Long-running by design:** it self-schedules until the merge, so it runs after the Close summary and holds the worktree open (see Close). Don't restate its triage or loop rules here; babysit-prs owns them.
 - **sentinel** — the Maintain stage, and deliberately **not** a chain stage: it runs on a clock, not in a build. After the PR merges, nothing in this chain is watching, and `sentinel` is what closes that loop — it scans shipped work for recurring fix classes, reverts, and (where configured) prod threshold breaches, then files what it finds as `docs/intent/NNNN-<slug>.md`, which re-enters this chain from the top as ordinary work. Never invoke it as part of a run; point the user at `/schedule` for a weekly sweep once a repo has shipped something worth watching.
 - **commit-report** — optional, at the end, if the user wants a standup/PM/client note. `--metrics` adds the flow numbers (first-pass merge rate, rework cycles, artifact lag) if the user wants to see whether the chain itself is working.
 
