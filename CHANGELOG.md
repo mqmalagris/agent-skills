@@ -3,6 +3,9 @@
 All notable changes to this collection are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the collection follows [SemVer](https://semver.org). See [VERSIONING.md](VERSIONING.md) for the per-skill vs collection model.
 
 ## [Unreleased]
+
+## [0.16.0] - 2026-12-05
+
 - `dev-flow` 0.9.0: babysit-prs joins the chain as the review-to-merge stage after pr-craft (RUN on feature/architecture/client when the repo has CI or a review bot, optional on bug, SKIP on design); the plan prints it as its own line and the go approves its auto-posted fix replies; Close fires after the last stage other than babysit-prs and keeps the worktree until the PR merges
 - security-audit: require a six-part boundary statement per finding, add a no-severity needs-validation advisory for facts outside the repo, HIGH/MEDIUM severity anchors, and AI/LLM/MCP checks (ideas adapted from cloudflare/security-audit-skill)
 
