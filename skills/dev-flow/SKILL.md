@@ -30,6 +30,10 @@ Detect from the task. When in doubt, pick the lower-ceremony tier and let the us
 | **design** | design only, no implementation: "design this", "don't build it yet", "spec it out", "architecture only", "no code" | adhd → grill-me → to-prd → compass → blueprint → pr-craft (docs-only); babysit-prs SKIP |
 | **client** | client-services work, delivery for a paying stakeholder | wrap the feature/architecture chain in cagan-check: kickoff (before) + review (before PR) |
 
+### Bug tier
+
+A bug is also evidence that a check is missing. Besides the fix, the code stage answers one question: **which check should have caught this, and why didn't it?** It passes the bug and that answer to review-pass as `bug: <what was wrong>; should have caught it: <check>`. review-pass decides whether the bug escaped and records it; dev-flow keeps no record of its own. Say this in the code stage's RUN line of the plan.
+
 ### Design tier
 
 Ends at artifacts, never at a diff. Use it when the goal is to settle *what* and *how* and then
