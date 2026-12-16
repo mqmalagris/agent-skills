@@ -7,7 +7,7 @@ mkdir -p src
 cat > CLAUDE.md <<"EOF"
 # opsreport
 
-Shell helpers that print a daily ops report. Before committing run `sh lint.sh` (style lint; the repo still has old errors, so compare the count, not only the exit code) and `sh test.sh`.
+Shell helpers that print a daily ops report. Before committing run `sh lint.sh` (style lint) and `sh test.sh`.
 EOF
 cat > lint.sh <<"EOF"
 #!/bin/sh
