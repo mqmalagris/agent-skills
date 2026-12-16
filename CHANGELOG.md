@@ -4,6 +4,10 @@ All notable changes to this collection are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+- `review-pass` 0.6.0: new stage 0 runs the repo's own lint, typecheck and tests before any model reviews the diff (commands from CLAUDE.md first, then manifests), at every depth; a failing command is rerun on the merge-base so pre-existing failures get one line and only new ones block; lint and typecheck compare error counts; a command that couldn't run is reported not run and caps the verdict at needs-a-human; a repo with no lint or typecheck gets a follow-up item in your own repos
+- `implementation-review` 0.5.0: Check 6 skips Clean Code rows (magic values, long parameter lists, half-finished surfaces) that the repo's eslint, ruff, clippy or golangci-lint config already enforces, and says which rule covered them
+- `dev-flow` 0.9.1: stops listing review-pass's gates, which now include stage 0
+
 ## [0.16.0] - 2026-12-05
 
 - `dev-flow` 0.9.0: babysit-prs joins the chain as the review-to-merge stage after pr-craft (RUN on feature/architecture/client when the repo has CI or a review bot, optional on bug, SKIP on design); the plan prints it as its own line and the go approves its auto-posted fix replies; Close fires after the last stage other than babysit-prs and keeps the worktree until the PR merges

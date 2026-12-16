@@ -44,6 +44,7 @@ Before spawning subagents, collect:
   4. README or CLAUDE.md scope notes.
 - Full content of test files touched or related to the staged changes.
 - Full content of non-test source files in the staged diff.
+- **Tool-covered rows** for Check 6: read the repo's lint configuration (eslint config, `pyproject.toml` or `ruff.toml`, `Cargo.toml` `[lints]` and `clippy.toml`, `.golangci.yml`) and list each row of **Rows a tool already covers** (under Check 6) whose rule the config turns on. A rule counts only when it is enabled, at warn or error, and not switched off for the files in the diff. clippy's default groups count when the repo runs clippy at all (CLAUDE.md, CI, a Makefile target). Pass the list to Check 6.
 
 If no plan is findable, say so explicitly and skip Checks 1-2 in the subagent briefs.
 
@@ -131,11 +132,13 @@ Not every category applies to every change, exercise judgment, but do not skip a
 - **Interface Segregation:** an interface that forces implementors to define methods they do not use. Flag fat interfaces.
 - **Dependency Inversion:** `new ConcreteType()` inside a class body where injection or an abstraction would be natural. Flag it.
 
+Check 5 runs in full whatever the repo's linters are: no common linter enforces a SOLID principle. Complexity and length limits are proxies for one, not the principle itself.
+
 ---
 
 ### Check 6: Clean Code violations
 
-**Inputs:** full `git diff --staged` (test and non-test).
+**Inputs:** full `git diff --staged` (test and non-test), and the tool-covered rows from Step 1. Skip a covered row and say which tool rule covered it: a configured linter already fails the build on it, so a model judging it again only adds noise. The tool's configured threshold is the repo's decision; don't second-guess it (clippy allows seven parameters by default, more than this table's 3-4).
 
 | Issue | What to look for |
 |---|---|
@@ -145,6 +148,14 @@ Not every category applies to every change, exercise judgment, but do not skip a
 | What-comments | Comments restating code (`// increment the index` over `index++`). Keep only *why* comments. |
 | Half-finished surfaces | Exported symbol with `TODO`, a stub `{ return null; }`, or "implement later". |
 | Long parameter lists | More than 3-4 positional params, group into an options object. |
+
+**Rows a tool already covers.** A row is skipped only when the repo's config turns on one of its rules. Rows not listed here have no common linter equivalent and always run.
+
+| Row | eslint | ruff | clippy | golangci-lint |
+|---|---|---|---|---|
+| Magic values | `no-magic-numbers` (or `@typescript-eslint/no-magic-numbers`) | `PLR2004` | none | `mnd` |
+| Long parameter lists | `max-params` | `PLR0913` | `too_many_arguments` (default group) | none |
+| Half-finished surfaces | `no-warning-comments` | `FIX002` | `todo` | `godox` |
 
 ---
 
@@ -179,6 +190,7 @@ Check 5 · SOLID
   ✓ No violations  |  ✗ [file:line]: [principle], [finding]
 Check 6 · Clean Code
   ✓ No violations  |  ✗ [file:line]: [issue]
+  Skipped: [row] ([tool] [rule]), ...  (only when a row was tool-covered)
 Check 7 · Security
   ✓ No vulnerabilities  |  ✗ [file:line]: [category] ([severity], WSTG-ID), [exploit] + fix  |  ⚠ [lockfile / auditor]
 
