@@ -316,23 +316,6 @@
       ]
     },
     {
-      "name": "ai-estimate",
-      "source": "./skills/ai-estimate",
-      "description": "Estimate how long a dev task will really take when it's built AI-assisted (an agent writes the code, a human reviews, tests, ships). Grounds every number in the actual code first, counts agent work in tool-call rounds, then adds the human layer (diff review, local run, browser QA, PR/CI, review feedback, PM back-and-forth) as separate lines. Use this whenever someone asks for an estimate, \"how long would X take\", \"how many hours\", sizing, scoping, a quote for a PM or client, or a comparison of options by effort \u2014 even when they don't say \"estimate\" and even for a quick ballpark. Also use it before replying to a ticket, Lobby/Teamwork/Slack thread or PR comment that asks \"estimate to complete?\". Adapted from ZhangHanDong/agent-estimation (MIT).",
-      "version": "0.1.0",
-      "author": {
-        "name": "Matheus Malagris"
-      },
-      "category": "engineering-workflow",
-      "keywords": [
-        "estimation",
-        "ai-assisted",
-        "scoping",
-        "planning",
-        "sizing"
-      ]
-    },
-    {
       "name": "cagan-check",
       "source": "./skills/cagan-check",
       "description": "Apply Marty Cagan (SVPG) + Teresa Torres Continuous Discovery to a dev's workflow: feature kickoff, planning/estimation, discovery calls, PR review. Flags feature-factory smells and business-sense gaps (P&L chain, business-model lever, prize vs. build hours); green/yellow/red per dimension.",
@@ -542,6 +525,23 @@
         "wstg",
         "dependency-audit",
         "code-review"
+      ]
+    },
+    {
+      "name": "ai-estimate",
+      "source": "./skills/ai-estimate",
+      "description": "Estimate how long a dev task will really take when it's built AI-assisted (an agent writes the code, a human reviews, tests, ships). Grounds every number in the actual code first, counts agent work in tool-call rounds, then adds the human layer (diff review, local run, browser QA, PR/CI, review feedback, PM back-and-forth) as separate lines. Use this whenever someone asks for an estimate, \"how long would X take\", \"how many hours\", sizing, scoping, a quote for a PM or client, or a comparison of options by effort \u2014 even when they don't say \"estimate\" and even for a quick ballpark. Also use it before replying to a ticket, Lobby/Teamwork/Slack thread or PR comment that asks \"estimate to complete?\". Adapted from ZhangHanDong/agent-estimation (MIT).",
+      "version": "0.1.1",
+      "author": {
+        "name": "Matheus Malagris"
+      },
+      "category": "engineering-workflow",
+      "keywords": [
+        "estimation",
+        "ai-assisted",
+        "scoping",
+        "planning",
+        "sizing"
       ]
     }
   ]
