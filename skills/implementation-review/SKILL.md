@@ -138,7 +138,7 @@ Check 5 runs in full whatever the repo's linters are: no common linter enforces 
 
 ### Check 6: Clean Code violations
 
-**Inputs:** full `git diff --staged` (test and non-test), and the tool-covered rows from Step 1. Skip a covered row and say which tool rule covered it: a configured linter already fails the build on it, so a model judging it again only adds noise. The tool's configured threshold is the repo's decision; don't second-guess it (clippy allows seven parameters by default, more than this table's 3-4).
+**Inputs:** full `git diff --staged` (test and non-test), and the tool-covered rows from Step 1. Skip a covered row and say which tool rule covered it: a configured linter already fails the build on it, so a model judging it again only adds noise. Skipping means reporting nothing for that row, not even a prediction that lint will flag a line: the linter's own run reports it. The tool's configured threshold is the repo's decision; don't second-guess it (clippy allows seven parameters by default, more than this table's 3-4).
 
 | Issue | What to look for |
 |---|---|
