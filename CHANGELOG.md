@@ -3,6 +3,7 @@
 All notable changes to this collection are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the collection follows [SemVer](https://semver.org). See [VERSIONING.md](VERSIONING.md) for the per-skill vs collection model.
 
 ## [Unreleased]
+- ai-estimate: calibration example 4, measured accuracy of 11 quoted estimates vs logged time, with per-item release cost and outside-dependency lessons
 
 ## [0.16.0] - 2026-12-05
 

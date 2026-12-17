@@ -77,6 +77,24 @@ Agent: 8 rounds ≈ 25 min.
 
 **AI-assisted total: 1-1.5h.** The line count says 5 minutes; the verification says an hour.
 
+## 4. Measured accuracy: 11 quoted estimates vs logged time (real)
+
+Sep-Dec 2026, one developer, client work across a Next.js SaaS and a BigCommerce storefront. Each posted AI-assisted estimate was matched to the time entries for that work (high or medium confidence only; estimate time itself excluded).
+
+| Kind of work | Items | Actual / estimate midpoint |
+|---|---|---|
+| Small, well-specified, one repo (an email template, a UI toggle, a sort setting, one status action) | 4 | 0.4-0.8x, all under |
+| Mid-sized single feature (a form option, a popup with copy, invite/revoke flows, a media tab) | 4 | 0.9-1.05x, all in range |
+| Bundle or outside dependency (7 QA fixes in one quote, a guide set with ~600 screenshots, a third-party API needing access) | 3 | 1.3-1.9x, all over |
+
+Overall: median 0.94x, only 5 of 11 inside the posted range, but 1.14x in total hours, because the overruns are on the biggest items.
+
+Lessons:
+- **Bundles need a per-item release cost.** Seven small fixes quoted at 1-2.5h each ran 1.9x: every item needed its own deploy to staging and its own check there. Add ~30-45 min of release + QA per item on top of the item's own size, not once for the bundle.
+- **An outside dependency is a risk coefficient, not a footnote.** The third-party API job ran 1.8x on access and debugging alone; price it at 1.5-2.0, or quote the dependency as a separate line.
+- **Small jobs can be quoted tighter.** Release and QA were most of their time (62% on one), and they still came in under. The human-layer defaults in SKILL.md overshoot for a single small flow the person already has running.
+- **Ranges that are too narrow look wrong even when the midpoint is right.** Mid-sized items hit the range; small and bundled ones missed on both sides. Widen toward the side the pattern says.
+
 ## What inflates, what shrinks
 
 Inflates:
@@ -85,6 +103,8 @@ Inflates:
 - schema changes (the migration line, plus backfill if old rows need it)
 - a flaky CI suite (budget a re-run)
 - open product questions (the PM loop line grows)
+- several items in one quote, each shipped and checked on its own (per-item release cost)
+- a third-party API or credentials you don't control yet
 
 Shrinks:
 - a sibling implementation to copy (modules drop to 1 round)
