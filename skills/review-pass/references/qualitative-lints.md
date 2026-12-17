@@ -64,7 +64,7 @@ One Haiku subagent gets the rule's **Rule** and **Why**, and its examples number
 
 ## In the verdict
 
-- **FAIL** goes in as needing the user: rule id, file, line, why. It never blocks on its own, so it doesn't make the verdict fix-first. The user confirms or dismisses it, and a confirmed FAIL is a step 7 hit on the rule's `class`.
+- **FAIL** goes in as needing the user: rule id, file, line, why. It never blocks on its own, so it doesn't make the verdict fix-first; while it waits on the user, the go/no-go is needs-a-human, never ship. The user confirms or dismisses it, and a confirmed FAIL is a step 7 hit on the rule's `class`.
 - **PASS** gets one line per rule.
 - **Broken** rules are listed with the reason. The class they guard went unchecked, so like any check that couldn't run they cap the go/no-go at needs-a-human.
 - **A rule file the diff adds or edits** is one of stage 0's own inputs, so it's quoted and flagged needs-a-human too ([stage-0.md](stage-0.md)).
