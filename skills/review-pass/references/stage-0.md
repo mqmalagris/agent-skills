@@ -38,7 +38,7 @@ Run each command inline, from the repo root, on the working tree as the review t
 
 Only a command that ran and failed goes through this. A lint or typecheck error on a line the diff added is new without any base: that line didn't exist before. Everything else (errors on untouched lines, failing tests) needs the command rerun on the merge-base from step 1:
 
-1. Get a copy of the merge-base, trying these in order and saying in the verdict which one measured the base:
+1. Get a copy of the merge-base, trying these in order and saying in the verdict which one measured the base. Try each one rather than skipping it because you expect it to fail: a real copy beats reading from git, and the error is what the verdict cites.
    - `git worktree add --detach "$(git rev-parse --git-common-dir)/review-pass-base" <merge-base>`. Inside the git dir, so it never shows up in `git status`.
    - If `.git` can't be written (a sandboxed shell often makes it read-only), export it instead: `mkdir .review-pass-base && git archive <merge-base> | tar -x -C .review-pass-base`, at the repo root, after the change side has run.
    - If nothing can be written at all, run the base straight from git when the command allows it, for example a shell test script and the files it sources read through `git show <merge-base>:<path>`.
