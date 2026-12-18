@@ -19,7 +19,7 @@ Take them in this order and stop at the first source that names any:
    | pyproject.toml | `ruff check` if ruff is configured, `mypy` or `pyright` if configured, `pytest` if there are tests |
    | go.mod | `go vet ./...` and `go test ./...` |
 
-3. **Nothing found.** Say "no checks configured" and skip to the verdict.
+3. **Nothing found.** Say "no checks configured" and skip to the verdict. That's a line in the verdict, not a command that couldn't run, so it doesn't cap the go/no-go.
 
 Run the full test suite unless CLAUDE.md names a faster command. If there is no lint and no typecheck, the verdict says "no lint or typecheck configured" and stage 0 runs what exists. In the user's own repo (step 1 of the protocol decides), offer a follow-up item in `docs/intent/` (next free `NNNN-add-lint.md`) that names the gap and the tool the stack would use. File it on a yes. In a client repo, just print the line.
 
@@ -38,13 +38,13 @@ Run each command inline, from the repo root, on the working tree as the review t
 
 Only a command that ran and failed goes through this. Rerun it on the merge-base from step 1:
 
-1. `git worktree add --detach "$(git rev-parse --git-common-dir)/review-pass-base" <merge-base>`. Inside the git dir, so it never shows up in `git status`.
-2. Install dependencies there if the command needs them, with the same package manager. Run the same command.
+1. `git worktree add --detach "$(git rev-parse --git-common-dir)/review-pass-base" <merge-base>`. Inside the git dir, so it never shows up in `git status`. If that fails because `.git` can't be written (a sandboxed shell often makes it read-only), export the merge-base instead, which writes nothing under `.git`: `mkdir .review-pass-base && git archive <merge-base> | tar -x -C .review-pass-base`, at the repo root, after the change side has run. Never stash or check out the working tree to get the base: the stash is shared with other sessions, and a checkout moves the user's files.
+2. Install dependencies there if the command needs them, with the same package manager. Run the same command from the base copy's root.
 3. Compare:
    - **Tests, by failing test name.** Failing on both sides is pre-existing. Failing only on the change is new, and it blocks.
    - **Lint and typecheck, by error count.** A higher count on the change blocks, and the verdict names the new errors (the locations the diff added, or the entries missing from the base output). The same or a lower count doesn't block; the remaining errors are pre-existing.
-4. `git worktree remove --force` the base worktree afterwards, whatever happened.
-5. When the base worktree or its install fails, report the failure as `unclassified: <reason>` and let the user decide. Never count it as pre-existing.
+4. Remove the base copy afterwards, whatever happened: `git worktree remove --force` for the worktree, `rm -rf .review-pass-base` for the export.
+5. When neither copy can be made, or its install fails, report the failure as `unclassified: <reason>` and let the user decide. Never count it as pre-existing.
 
 ## In the verdict
 
