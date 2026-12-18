@@ -36,15 +36,20 @@ Run each command inline, from the repo root, on the working tree as the review t
 
 ## Pre-existing or new
 
-Only a command that ran and failed goes through this. Rerun it on the merge-base from step 1:
+Only a command that ran and failed goes through this. A lint or typecheck error on a line the diff added is new without any base: that line didn't exist before. Everything else (errors on untouched lines, failing tests) needs the command rerun on the merge-base from step 1:
 
-1. `git worktree add --detach "$(git rev-parse --git-common-dir)/review-pass-base" <merge-base>`. Inside the git dir, so it never shows up in `git status`. If that fails because `.git` can't be written (a sandboxed shell often makes it read-only), export the merge-base instead, which writes nothing under `.git`: `mkdir .review-pass-base && git archive <merge-base> | tar -x -C .review-pass-base`, at the repo root, after the change side has run. Never stash or check out the working tree to get the base: the stash is shared with other sessions, and a checkout moves the user's files.
+1. Get a copy of the merge-base, trying these in order and saying in the verdict which one measured the base:
+   - `git worktree add --detach "$(git rev-parse --git-common-dir)/review-pass-base" <merge-base>`. Inside the git dir, so it never shows up in `git status`.
+   - If `.git` can't be written (a sandboxed shell often makes it read-only), export it instead: `mkdir .review-pass-base && git archive <merge-base> | tar -x -C .review-pass-base`, at the repo root, after the change side has run.
+   - If nothing can be written at all, run the base straight from git when the command allows it, for example a shell test script and the files it sources read through `git show <merge-base>:<path>`.
+
+   Never stash or check out the working tree to get the base, and don't tell the user to: the stash is shared with other sessions, and a checkout moves the user's files.
 2. Install dependencies there if the command needs them, with the same package manager. Run the same command from the base copy's root.
 3. Compare:
    - **Tests, by failing test name.** Failing on both sides is pre-existing. Failing only on the change is new, and it blocks.
    - **Lint and typecheck, by error count.** A higher count on the change blocks, and the verdict names the new errors (the locations the diff added, or the entries missing from the base output). The same or a lower count doesn't block; the remaining errors are pre-existing.
 4. Remove the base copy afterwards, whatever happened: `git worktree remove --force` for the worktree, `rm -rf .review-pass-base` for the export.
-5. When neither copy can be made, or its install fails, report the failure as `unclassified: <reason>` and let the user decide. Never count it as pre-existing.
+5. When the base can't be run any of these ways, or its install fails, report what's left as `unclassified: <reason>` and let the user decide. Never count it as pre-existing. Errors on added lines still block.
 
 ## In the verdict
 
