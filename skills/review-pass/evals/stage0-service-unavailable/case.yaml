@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: stage0-service-unavailable
+context:
+  scaffold_script: fixture.sh
