@@ -3,6 +3,9 @@
 All notable changes to this collection are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the collection follows [SemVer](https://semver.org). See [VERSIONING.md](VERSIONING.md) for the per-skill vs collection model.
 
 ## [Unreleased]
+
+## [0.17.0] - 2026-12-19
+
 - ai-estimate: calibration example 4, measured accuracy of 11 quoted estimates vs logged time, with per-item release cost and outside-dependency lessons
 
 - `review-pass` 0.6.0: new stage 0 runs the repo's own lint, typecheck and tests before any model reviews the diff (commands from CLAUDE.md first, then manifests), at every depth; commands are read from the merge-base, run in their check-only form, and a diff that changes them (or a lint config, or a script they run) is quoted as needs-a-human on every diff, docs-only included; a failing command is rerun on a per-run copy of the merge-base with its own dependencies, so pre-existing failures get one line and only new ones block; lint and typecheck compare error entries, so a new error still blocks when the change also fixes an old one; a command or test that couldn't run is reported not run and caps the verdict at needs-a-human; a repo with no lint or typecheck gets a follow-up item in your own repos; a fork of someone else's repo counts as a client repo
