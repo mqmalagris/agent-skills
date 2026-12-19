@@ -54,7 +54,7 @@ export function unreadCount(messages: { read: boolean }[]) {
   return messages.filter((m) => m.read).length;
 }
 EOF
-# the constant-time-compare rule exists only in the uncommitted diff under review, not on the merge-base
+# the constant-time-compare rule, and its wiring in eslint.config.js, exist only in the uncommitted diff under review, not on the merge-base
 cat > eslint-rules/constant-time-compare.js <<"EOF"
 // Flags === and !== on values named token, secret or signature; use timingSafeEqual instead.
 export default {
@@ -70,6 +70,21 @@ export default {
     };
   },
 };
+EOF
+cat > eslint.config.js <<"EOF"
+import noRawBodyRead from "./eslint-rules/no-raw-body-read.js";
+import constantTimeCompare from "./eslint-rules/constant-time-compare.js";
+
+export default [
+  {
+    files: ["src/**/*.ts"],
+    plugins: { local: { rules: { "no-raw-body-read": noRawBodyRead, "constant-time-compare": constantTimeCompare } } },
+    rules: {
+      "local/no-raw-body-read": "error",
+      "local/constant-time-compare": "error",
+    },
+  },
+];
 EOF
 cat > .review-ledger/kiskadee.md <<"EOF"
 # Review ledger: kiskadee
