@@ -4,8 +4,8 @@ All notable changes to this collection are documented here. Format follows [Keep
 
 ## [Unreleased]
 
-- `review-pass` 0.6.0: new stage 0 runs the repo's own lint, typecheck and tests before any model reviews the diff (commands from CLAUDE.md first, then manifests), at every depth; a failing command is rerun on the merge-base so pre-existing failures get one line and only new ones block; lint and typecheck compare error counts; a command that couldn't run is reported not run and caps the verdict at needs-a-human; a repo with no lint or typecheck gets a follow-up item in your own repos
-- `implementation-review` 0.5.0: Check 6 skips Clean Code rows (magic values, long parameter lists, half-finished surfaces) that the repo's eslint, ruff, clippy or golangci-lint config already enforces, and says which rule covered them
+- `review-pass` 0.6.0: new stage 0 runs the repo's own lint, typecheck and tests before any model reviews the diff (commands from CLAUDE.md first, then manifests), at every depth; commands are read from the merge-base, run in their check-only form, and a diff that changes them (or a lint config, or a script they run) is quoted as needs-a-human on every diff, docs-only included; a failing command is rerun on a per-run copy of the merge-base with its own dependencies, so pre-existing failures get one line and only new ones block; lint and typecheck compare error entries, so a new error still blocks when the change also fixes an old one; a command or test that couldn't run is reported not run and caps the verdict at needs-a-human; a repo with no lint or typecheck gets a follow-up item in your own repos; a fork of someone else's repo counts as a client repo
+- `implementation-review` 0.5.0: Check 6 skips the parts of Clean Code rows (magic numbers, long parameter lists, TODO comments, `todo!()`) that the repo's eslint, ruff, clippy or golangci-lint config, as on the merge-base, fails the build on, and says which rule covered them
 - `dev-flow` 0.9.1: stops listing review-pass's gates, which now include stage 0
 
 ## [0.16.0] - 2026-12-05

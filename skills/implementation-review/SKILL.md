@@ -44,7 +44,7 @@ Before spawning subagents, collect:
   4. README or CLAUDE.md scope notes.
 - Full content of test files touched or related to the staged changes.
 - Full content of non-test source files in the staged diff.
-- **Tool-covered rows** for Check 6: read the repo's lint configuration (eslint config, `pyproject.toml` or `ruff.toml`, `Cargo.toml` `[lints]` and `clippy.toml`, `.golangci.yml`) and list each row of **Rows a tool already covers** (under Check 6) whose rule the config turns on. A rule counts only when it is enabled, at warn or error, and not switched off for the files in the diff. clippy's default groups count when the repo runs clippy at all (CLAUDE.md, CI, a Makefile target). Pass the list to Check 6.
+- **Tool-covered rows** for Check 6: read the repo's lint configuration as the merge-base has it (`git show <merge-base>:<path>` for the eslint config, `pyproject.toml` or `ruff.toml`, `Cargo.toml` `[lints]` and `clippy.toml`, `.golangci.yml`), so a config the diff itself adds can't switch a row off. List each row part of **Rows a tool already covers** (under Check 6) whose rule that config turns on. A rule counts only when all three hold: something actually runs the linter (a command in CLAUDE.md, a CI job, a `lint` script or Makefile target); the rule fails that run (error level, or warn when the run denies warnings, such as `--max-warnings 0` or clippy's `-D warnings`); and it isn't switched off for the files in the diff. clippy's default lints are warnings, so they count only under a run that denies warnings. Pass the list to Check 6.
 
 If no plan is findable, say so explicitly and skip Checks 1-2 in the subagent briefs.
 
@@ -138,7 +138,7 @@ Check 5 runs in full whatever the repo's linters are: no common linter enforces 
 
 ### Check 6: Clean Code violations
 
-**Inputs:** full `git diff --staged` (test and non-test), and the tool-covered rows from Step 1. Skip a covered row and say which tool rule covered it: a configured linter already fails the build on it, so a model judging it again only adds noise. Skipping means reporting nothing for that row, not even a prediction that lint will flag a line: the linter's own run reports it. The tool's configured threshold is the repo's decision; don't second-guess it (clippy allows seven parameters by default, more than this table's 3-4).
+**Inputs:** full `git diff --staged` (test and non-test), and the tool-covered row parts from Step 1. Skip a covered part and say which tool rule covered it: a configured linter already fails the build on it, so a model judging it again only adds noise. Skip only that part: the rest of the row still runs, so a magic-number rule doesn't excuse a repeated string key, and a TODO-comment rule doesn't excuse a `{ return null; }` stub. Skipping means reporting nothing for that part, not even a prediction that lint will flag a line: the linter's own run reports it. The tool's configured threshold is the repo's decision; don't second-guess it (clippy allows seven parameters by default, more than this table's 3-4).
 
 | Issue | What to look for |
 |---|---|
@@ -149,13 +149,14 @@ Check 5 runs in full whatever the repo's linters are: no common linter enforces 
 | Half-finished surfaces | Exported symbol with `TODO`, a stub `{ return null; }`, or "implement later". |
 | Long parameter lists | More than 3-4 positional params, group into an options object. |
 
-**Rows a tool already covers.** A row is skipped only when the repo's config turns on one of its rules. Rows not listed here have no common linter equivalent and always run.
+**Rows a tool already covers.** A row part is skipped only when the repo's config turns on its rule, as Step 1 counts it. A part marked "only" is covered just in that case. Rows and parts not listed here (magic strings, stubs that return a placeholder, the rest of the table) have no common linter equivalent and always run. For a linter not in this table, the same test applies: name the rule and the part it covers.
 
-| Row | eslint | ruff | clippy | golangci-lint |
+| Row part | eslint | ruff | clippy | golangci-lint |
 |---|---|---|---|---|
-| Magic values | `no-magic-numbers` (or `@typescript-eslint/no-magic-numbers`) | `PLR2004` | none | `mnd` |
-| Long parameter lists | `max-params` | `PLR0913` | `too_many_arguments` (default group) | none |
-| Half-finished surfaces | `no-warning-comments` | `FIX002` | `todo` | `godox` |
+| Magic values: numbers | `no-magic-numbers` (or `@typescript-eslint/no-magic-numbers`) | `PLR2004` (only in comparisons) | none | `mnd` |
+| Long parameter lists | `max-params` | `PLR0913` | `too_many_arguments` (default, a warning) | none |
+| Half-finished surfaces: TODO and FIXME comments | `no-warning-comments` | `FIX002` (only TODO) | none | `godox` |
+| Half-finished surfaces: `todo!()` and `unimplemented!()` | none | none | `todo`, `unimplemented` (restriction group, off unless enabled) | none |
 
 ---
 
@@ -190,7 +191,7 @@ Check 5 · SOLID
   ✓ No violations  |  ✗ [file:line]: [principle], [finding]
 Check 6 · Clean Code
   ✓ No violations  |  ✗ [file:line]: [issue]
-  Skipped: [row] ([tool] [rule]), ...  (only when a row was tool-covered)
+  Skipped: [row part] ([tool] [rule]), ...  (only when a part was tool-covered)
 Check 7 · Security
   ✓ No vulnerabilities  |  ✗ [file:line]: [category] ([severity], WSTG-ID), [exploit] + fix  |  ⚠ [lockfile / auditor]
 

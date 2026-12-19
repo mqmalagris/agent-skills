@@ -6,6 +6,8 @@ Stage 0 runs whatever the repo already uses to check itself (lint, typecheck, te
 
 ## Which commands
 
+Read the commands from the merge-base's copy of each file (`git show <merge-base>:CLAUDE.md`, `git show <merge-base>:package.json`), not the working tree's: the change under review doesn't get to pick the checks it is held to. When the diff changes one of these files, [Changes to stage 0's own inputs](#changes-to-stage-0s-own-inputs) applies. This stops the change from choosing the command, not from running code: the tests are part of the diff, so stage 0 runs the change's code just as `/run` does.
+
 Take them in this order and stop at the first source that names any:
 
 1. **The repo's CLAUDE.md.** Use the commands it says to run before committing. When it names one combined command (`bun run check`, `make ci`), that command is the whole stage: don't add the scripts it wraps. When it names a faster test command than the full suite, use that.
@@ -21,43 +23,53 @@ Take them in this order and stop at the first source that names any:
 
 3. **Nothing found.** Say "no checks configured" and skip to the verdict. That's a line in the verdict, not a command that couldn't run, so it doesn't cap the go/no-go.
 
-Run the full test suite unless CLAUDE.md names a faster command. If there is no lint and no typecheck, the verdict says "no lint or typecheck configured" and stage 0 runs what exists. In the user's own repo (step 1 of the protocol decides), offer a follow-up item in `docs/intent/` (next free `NNNN-add-lint.md`) that names the gap and the tool the stack would use. File it on a yes. In a client repo, just print the line.
+Run the full test suite unless CLAUDE.md names a faster command.
+
+**No lint or typecheck.** Before saying so, look past the source the commands came from. A lint or typecheck setup that CLAUDE.md doesn't name (an eslint config, ruff in pyproject.toml, a `lint` script, a tsconfig with a `typecheck` script) means it exists but isn't one of the repo's named checks: say `lint configured but not named in CLAUDE.md: <command>`, run nothing extra, and offer no follow-up. Only when the repo has none at all does the verdict say "no lint or typecheck configured", and stage 0 runs what exists. In the user's own repo (step 1 of the protocol decides), offer a follow-up item in `docs/intent/` (next free `NNNN-add-lint.md`) that names the gap and the tool the stack would use. When an `*-add-lint.md` item is already there, cite it instead of offering a second one. File it on a yes. In a client repo, just print the line.
 
 The plan's stage 0 line lists the commands and where they came from, for example `Stage 0 · RUN: bun run check (CLAUDE.md)` or `Stage 0 · RUN: cargo clippy --all-targets, cargo test (Cargo.toml)`.
 
 ## Running
 
-Run each command inline, from the repo root, on the working tree as the review target leaves it. For each one, record the exit code, the names of failing tests, and for lint and typecheck the error count and locations.
+Run each command inline, from the repo root, on the working tree as the review target leaves it. For each one, record the exit code, the names of failing tests, and for lint and typecheck each error's file, line, rule and message.
 
-- **Not run.** A command that times out (10 minutes unless CLAUDE.md says the suite is longer), can't start (missing binary, dependencies not installed), or fails because something it needs isn't there (a database, an emulator, the network, a secret) is reported `not run: <reason>`. You can tell because the output names the connection, the missing binary or the missing variable before any test reports a result. A not-run command is never passed, and it is never rerun on the merge-base: the base would fail the same way and look pre-existing.
+- **Check, don't fix.** Stage 0 leaves the user's files as it found them. A command that rewrites files (a lint script with `--fix`, a formatter with `--write`, a snapshot update such as `-u`, jest without `--ci`) runs in its check form instead (`eslint` without `--fix`, `prettier --check`, `cargo fmt --check`, `jest --ci`), or is reported `not run: only a fixing form exists`. Take `git status --porcelain` before and after each command. If the tree changed anyway, the verdict lists those files as needs-a-human and leaves them alone: undoing them could also undo the user's own edits to the same files.
+- **Not run.** A command that times out (10 minutes unless CLAUDE.md says the suite is longer) or can't start (missing binary, dependencies not installed) is reported `not run: <reason>`. So is each test that failed because something it needs isn't there (a database, an emulator, the network, a secret), which its own failure output shows by naming the connection, the binary or the variable. Classify test by test, by cause: one suite can hold tests that ran and failed an assertion next to tests that couldn't reach a service, and the first group are real failures. A not-run command or test is never passed, and it is never rerun on the merge-base: the base would fail the same way and look pre-existing.
 - **All skipped.** A suite whose every test skipped (a platform guard, say) is `not run on this platform (N skipped)`, not passed.
 - **One of several.** When one command errors, the others still run and still count.
-- **Docs-only diff.** Run only the docs checks CLAUDE.md names (a markdown lint, a link check). Otherwise SKIP with "docs-only, no docs checks named".
+- **Docs-only diff.** The commands run only when CLAUDE.md names docs checks (a markdown lint, a link check). Otherwise they SKIP with "docs-only, no docs checks named". The own-inputs check below runs either way: CLAUDE.md is a docs file, and it's where the commands live.
 
 ## Pre-existing or new
 
-Only a command that ran and failed goes through this. A lint or typecheck error on a line the diff added is new without any base: that line didn't exist before. Everything else (errors on untouched lines, failing tests) needs the command rerun on the merge-base from step 1:
+Only a command that ran and failed goes through this. Rerun it on the merge-base from step 1 and compare:
 
-1. Get a copy of the merge-base, trying these in order and saying in the verdict which one measured the base. Try each one rather than skipping it because you expect it to fail: a real copy beats reading from git, and the error is what the verdict cites.
-   - `git worktree add --detach "$(git rev-parse --git-common-dir)/review-pass-base" <merge-base>`. Inside the git dir, so it never shows up in `git status`.
-   - If `.git` can't be written (a sandboxed shell often makes it read-only), export it instead: `mkdir .review-pass-base && git archive <merge-base> | tar -x -C .review-pass-base`, at the repo root, after the change side has run.
+1. Get a copy of the merge-base. Name it for this run alone, `review-pass-base-<short merge-base sha>-<4 random letters>` (`<base>` below), so a review running in another worktree of the same repo never shares or removes it. Try these in order and say in the verdict which one measured the base. Try each one rather than skipping it because you expect it to fail: a real copy beats reading from git, and the error is what the verdict cites.
+   - `git worktree prune`, then `git worktree add --detach "$(git rev-parse --git-common-dir)/<base>" <merge-base>`. Inside the git dir, so it never shows up in `git status`.
+   - If `.git` can't be written (a sandboxed shell often makes it read-only), export it instead: `mkdir .<base> && git archive <merge-base> | tar -x -C .<base>`, at the repo root, after the change side has run.
    - If nothing can be written at all, run the base straight from git when the command allows it, for example a shell test script and the files it sources read through `git show <merge-base>:<path>`.
 
    Never stash or check out the working tree to get the base, and don't tell the user to: the stash is shared with other sessions, and a checkout moves the user's files.
-2. Install dependencies there if the command needs them, with the same package manager. Run the same command from the base copy's root.
+2. Give the base copy its own dependencies whenever the command uses packages: install them there with the same package manager and the base's lockfile, then run the same command from the base copy's root. Both copies sit inside the repo, and a base without its own install resolves packages from the change's checkout above it (Node walks up the directory tree, an editable Python install points at the change's source), so it would measure the change a second time.
 3. Compare:
    - **Tests, by failing test name.** Failing on both sides is pre-existing. Failing only on the change is new, and it blocks.
-   - **Lint and typecheck, by error count.** A higher count on the change blocks, and the verdict names the new errors (the locations the diff added, or the entries missing from the base output). The same or a lower count doesn't block; the remaining errors are pre-existing.
-4. Remove the base copy afterwards, whatever happened: `git worktree remove --force` for the worktree, `rm -rf .review-pass-base` for the export.
-5. When the base can't be run any of these ways, or its install fails, report what's left as `unclassified: <reason>` and let the user decide. Never count it as pre-existing. Errors on added lines still block.
+   - **Lint and typecheck, by entry.** Key each error by file, rule and message, leaving out the line number, which shifts whenever lines are added above it. An entry in the change's output that the base's output doesn't have is new and blocks, and the verdict names it with its location. Count duplicates: three identical entries on the change against two on the base is one new error. So a change that fixes one old error and adds another still blocks, though the totals match. Code the diff moved (a line removed in one file and added unchanged in another) keeps its base entries: match it under the file it came from.
+4. Remove your own base copy afterwards, whatever happened: `git worktree remove --force <path>` for the worktree, `rm -rf .<base>` for the export. Never remove a copy with another run's name.
+5. When the base can't be run any of these ways, or its install fails, report what's left as `unclassified: <reason>` and let the user decide. Never count it as pre-existing. One thing still blocks without a base: a lint or typecheck error on a line the diff added, since that line didn't exist before. The exception is a line the diff only moved (the same text appears on a removed line): that one stays unclassified.
 
 ## In the verdict
 
 - **New failures** are blockers, one per failing test or new lint error, attributed to stage 0.
-- **Pre-existing failures** get one line each: `pre-existing: test_sync_retry also fails on the merge-base`, or `pre-existing: 12 lint errors (11 on the change)`.
-- **Not run, all skipped, or unclassified** commands are listed with their reason, and they cap the go/no-go at needs-a-human. Unverified is not passed, and only the user can decide to ship without it.
+- **Pre-existing failures** get one line each: `pre-existing: test_sync_retry also fails on the merge-base`, or `pre-existing: 11 lint errors, all also on the merge-base`.
+- **Not run, all skipped, unclassified, or files a command changed** are listed with their reason, and they cap the go/no-go at needs-a-human. Unverified is not passed, and only the user can decide to ship without it.
 - **No lint or typecheck** gets its line, plus the follow-up path when one was filed.
 
 ## Changes to stage 0's own inputs
 
-When the diff changes what stage 0 reads (a command in CLAUDE.md, a lint or typecheck config such as an eslint config, tsconfig, clippy.toml, `[lints]` in Cargo.toml or ruff settings, or a script a stage 0 command runs), list that change in the verdict as needs-a-human and quote it. A change that loosens a check would otherwise pass the check it loosened, and the reviewed agent can't vouch for its own loosening. Test files aren't covered here: implementation-review's test-integrity check owns them.
+Check this on every diff, docs-only included. Compare these files between the merge-base and the review target, using the target's own diff limited to them: `git diff <merge-base> -- <paths>` plus any of them that are untracked for the default working-tree target, `git diff --cached <merge-base> -- <paths>` for `--staged`, `git diff <range> -- <paths>` for a commit range.
+
+- the CLAUDE.md lines that name stage 0's commands,
+- the manifest entries those commands come from (a `scripts` entry in package.json, a Makefile target, `[lints]` or an alias in Cargo.toml),
+- lint and typecheck config (an eslint config, tsconfig, clippy.toml, ruff settings),
+- a script a stage 0 command runs (`lint.sh`, `test.sh`).
+
+When the diff changes one of them, list the change in the verdict as needs-a-human and quote it. A change that loosens a check would otherwise pass the check it loosened, and the reviewed agent can't vouch for its own loosening. Don't run a changed command line or a changed script before the user has seen it: show the change and ask first, and with no answer report it `not run: the diff changes it`. Test files aren't covered here: implementation-review's test-integrity check owns them.
