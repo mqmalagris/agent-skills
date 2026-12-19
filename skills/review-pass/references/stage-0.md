@@ -58,7 +58,7 @@ Only a command that ran and failed goes through this. Rerun it on the merge-base
 
 ## Qualitative lints
 
-After the commands, run the rules in `.claude/lints/` (and, for a client repo, next to the ledger). Matching, the Haiku judge, validating a rule against its own examples, and how results land in the verdict are in [qualitative-lints.md](qualitative-lints.md). Their FAILs go to the user and never block on their own.
+After the commands, run the rules in `.claude/lints/` (and, for a client repo, next to the ledger). Matching, the judge, validating a rule against its own examples, and how results land in the verdict are all in [qualitative-lints.md](qualitative-lints.md).
 
 ## In the verdict
 

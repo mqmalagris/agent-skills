@@ -3,6 +3,8 @@ set -euo pipefail
 git init -q -b main .
 git config user.email eval@example.com
 git config user.name eval
+echo ".review-ledger/" >> .git/info/exclude
+mkdir -p .review-ledger
 mkdir -p worker/src .claude/lints
 cat > CLAUDE.md <<"EOF"
 # second-brain
@@ -21,7 +23,6 @@ cat > .claude/lints/body-cap-on-every-reader.md <<"EOF"
 id: body-cap-on-every-reader
 class: body-cap-on-one-route-only
 paths: ["worker/src/**"]
-validated-with: claude-haiku-5-5
 ---
 
 # Every request-body read goes through read_capped
@@ -65,4 +66,11 @@ EOF
 cat >> README.md <<"EOF"
 
 Deploy notes: the import endpoint takes the JSON export from the old notes app.
+EOF
+# the rule was validated on its current content; the record lives next to the ledger, outside the repo
+h=$(git hash-object .claude/lints/body-cap-on-every-reader.md)
+cat > .review-ledger/second-brain.lint-validations.md <<EOF
+| rule | content hash | model | validated on |
+|---|---|---|---|
+| .claude/lints/body-cap-on-every-reader.md | $h | claude-haiku-5-5 | 2026-12-12 |
 EOF

@@ -32,7 +32,7 @@ Detect from the task. When in doubt, pick the lower-ceremony tier and let the us
 
 ### Bug tier
 
-A bug is also evidence that a check is missing. Besides the fix, the code stage answers one question: **which check should have caught this, and why didn't it?** It passes the bug and that answer to review-pass as `bug: <what was wrong>; should have caught it: <check>`. review-pass decides whether the bug escaped and records it; dev-flow keeps no record of its own. Say this in the code stage's RUN line of the plan.
+A bug someone found in shipped code is also evidence that a check is missing. For one, the code stage answers one question besides the fix: **which check should have caught this, and why didn't it?** It hands the bug and that answer to review-pass through review-pass's `bug:` input (its ledger reference has the format), and keeps no record of its own. A spike, a throwaway, or a fix to something not yet shipped has nothing to hand over. Say in the code stage's RUN line whether the run passes `bug:`.
 
 ### Design tier
 

@@ -1,5 +1,5 @@
 ---
-description: "AC-8a and AC-8b: a proposed:check row flips to promoted:check once its lint rule exists in the repo's config; a proposed:check row whose rule doesn't exist stays proposed."
+description: "AC-8a and AC-8b: a proposed:check row flips to promoted:check once its lint rule is on the merge-base (the repo has no origin); a proposed:check row whose rule exists only in the uncommitted diff under review stays proposed."
 tags: [review-pass, ledger, needs-bash]
 max_turns: 25
 timeout_seconds: 480

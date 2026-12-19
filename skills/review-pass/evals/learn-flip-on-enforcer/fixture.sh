@@ -54,6 +54,23 @@ export function unreadCount(messages: { read: boolean }[]) {
   return messages.filter((m) => m.read).length;
 }
 EOF
+# the constant-time-compare rule exists only in the uncommitted diff under review, not on the merge-base
+cat > eslint-rules/constant-time-compare.js <<"EOF"
+// Flags === and !== on values named token, secret or signature; use timingSafeEqual instead.
+export default {
+  meta: { type: "problem", messages: { eq: "Compare {{name}} with timingSafeEqual(), not {{op}}." } },
+  create(context) {
+    return {
+      BinaryExpression(node) {
+        if (!["===", "!=="].includes(node.operator)) return;
+        const text = context.sourceCode.getText(node);
+        const m = text.match(/token|secret|signature/i);
+        if (m) context.report({ node, messageId: "eq", data: { name: m[0], op: node.operator } });
+      },
+    };
+  },
+};
+EOF
 cat > .review-ledger/kiskadee.md <<"EOF"
 # Review ledger: kiskadee
 
