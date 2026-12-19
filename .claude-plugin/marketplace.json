@@ -166,7 +166,7 @@
       "name": "dev-flow",
       "source": "./skills/dev-flow",
       "description": "Conductor for the dev pipeline: detects a task's tier (bug / feature / architecture / client), prints the exact chain of sub-skills it will run and skip with reasons, confirms, then drives them in order. Matches ceremony to stakes.",
-      "version": "0.9.1",
+      "version": "0.10.0",
       "author": {
         "name": "Matheus Malagris"
       },
@@ -283,8 +283,8 @@
     {
       "name": "review-pass",
       "source": "./skills/review-pass",
-      "description": "Single review-only entry point for an existing diff \u2014 runs the repo's own lint, typecheck and tests (stage 0) \u2192 a live-run check \u2192 code-review \u2192 implementation-review (and security-audit only when the change touches a trust boundary), then consolidates every finding into one go/no-go verdict.",
-      "version": "0.6.0",
+      "description": "Single review-only entry point for an existing diff \u2014 runs the repo's own lint, typecheck, tests and qualitative lints (stage 0) \u2192 a live-run check \u2192 code-review \u2192 implementation-review (and security-audit only when the change touches a trust boundary), then consolidates every finding into one go/no-go verdict and records confirmed ones in a review ledger that turns repeat mistakes into checks.",
+      "version": "0.7.0",
       "author": {
         "name": "Matheus Malagris"
       },

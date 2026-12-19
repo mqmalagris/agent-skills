@@ -30,6 +30,10 @@ Detect from the task. When in doubt, pick the lower-ceremony tier and let the us
 | **design** | design only, no implementation: "design this", "don't build it yet", "spec it out", "architecture only", "no code" | adhd → grill-me → to-prd → compass → blueprint → pr-craft (docs-only); babysit-prs SKIP |
 | **client** | client-services work, delivery for a paying stakeholder | wrap the feature/architecture chain in cagan-check: kickoff (before) + review (before PR) |
 
+### Bug tier
+
+A bug someone found in shipped code is also evidence that a check is missing. For one, the code stage answers one question besides the fix: **which check should have caught this, and why didn't it?** It hands the bug and that answer to review-pass through review-pass's `bug:` input (its ledger reference has the format), and keeps no record of its own. A spike, a throwaway, or a fix to something not yet shipped has nothing to hand over. Say in the code stage's RUN line whether the run passes `bug:`.
+
 ### Design tier
 
 Ends at artifacts, never at a diff. Use it when the goal is to settle *what* and *how* and then

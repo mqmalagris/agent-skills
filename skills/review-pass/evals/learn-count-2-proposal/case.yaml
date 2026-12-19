@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: learn-count-2-proposal
+context:
+  scaffold_script: fixture.sh

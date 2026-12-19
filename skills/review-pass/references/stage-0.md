@@ -2,7 +2,7 @@
 
 review-pass owns this stage. Other skills name review-pass instead of restating it.
 
-Stage 0 runs whatever the repo already uses to check itself (lint, typecheck, tests) before any model looks at the diff. A failing test or a new lint error is the cheapest, most certain finding there is, and a model reviewer shouldn't spend tokens rediscovering it. Stage 0 runs at every depth, `quick` included: a bug fix that breaks another test is exactly what it exists to catch.
+Stage 0 runs whatever the repo already uses to check itself (lint, typecheck, tests) before any model looks at the diff, then the repo's qualitative lints. A failing test or a new lint error is the cheapest, most certain finding there is, and a model reviewer shouldn't spend tokens rediscovering it. Stage 0 runs at every depth, `quick` included: a bug fix that breaks another test is exactly what it exists to catch.
 
 ## Which commands
 
@@ -27,7 +27,7 @@ Run the full test suite unless CLAUDE.md names a faster command.
 
 **No lint or typecheck.** Before saying so, look past the source the commands came from. A lint or typecheck setup that CLAUDE.md doesn't name (an eslint config, ruff in pyproject.toml, a `lint` script, a tsconfig with a `typecheck` script) means it exists but isn't one of the repo's named checks: say `lint configured but not named in CLAUDE.md: <command>`, run nothing extra, and offer no follow-up. Only when the repo has none at all does the verdict say "no lint or typecheck configured", and stage 0 runs what exists. In the user's own repo (step 1 of the protocol decides), offer a follow-up item in `docs/intent/` (next free `NNNN-add-lint.md`) that names the gap and the tool the stack would use. When an `*-add-lint.md` item is already there, cite it instead of offering a second one. File it on a yes. In a client repo, just print the line.
 
-The plan's stage 0 line lists the commands and where they came from, for example `Stage 0 · RUN: bun run check (CLAUDE.md)` or `Stage 0 · RUN: cargo clippy --all-targets, cargo test (Cargo.toml)`.
+The plan's stage 0 line lists the commands and where they came from, for example `Stage 0 · RUN: bun run check (CLAUDE.md)` or `Stage 0 · RUN: cargo clippy --all-targets, cargo test (Cargo.toml)`, then each qualitative lint rule and the changed files its `paths` match (or that it matches none).
 
 ## Running
 
@@ -56,6 +56,10 @@ Only a command that ran and failed goes through this. Rerun it on the merge-base
 4. Remove your own base copy afterwards, whatever happened: `git worktree remove --force <path>` for the worktree, `rm -rf .<base>` for the export. Never remove a copy with another run's name.
 5. When the base can't be run any of these ways, or its install fails, report what's left as `unclassified: <reason>` and let the user decide. Never count it as pre-existing. One thing still blocks without a base: a lint or typecheck error on a line the diff added, since that line didn't exist before. The exception is a line the diff only moved (the same text appears on a removed line): that one stays unclassified.
 
+## Qualitative lints
+
+After the commands, run the rules in `.claude/lints/` (and, for a client repo, next to the ledger). Matching, the judge, validating a rule against its own examples, and how results land in the verdict are all in [qualitative-lints.md](qualitative-lints.md).
+
 ## In the verdict
 
 - **New failures** are blockers, one per failing test or new lint error, attributed to stage 0.
@@ -70,6 +74,7 @@ Check this on every diff, docs-only included. Compare these files between the me
 - the CLAUDE.md lines that name stage 0's commands,
 - the manifest entries those commands come from (a `scripts` entry in package.json, a Makefile target, `[lints]` or an alias in Cargo.toml),
 - lint and typecheck config (an eslint config, tsconfig, clippy.toml, ruff settings),
-- a script a stage 0 command runs (`lint.sh`, `test.sh`).
+- a script a stage 0 command runs (`lint.sh`, `test.sh`),
+- a qualitative lint rule file, added, edited or deleted.
 
 When the diff changes one of them, list the change in the verdict as needs-a-human and quote it. A change that loosens a check would otherwise pass the check it loosened, and the reviewed agent can't vouch for its own loosening. Don't run a changed command line or a changed script before the user has seen it: show the change and ask first, and with no answer report it `not run: the diff changes it`. Test files aren't covered here: implementation-review's test-integrity check owns them.
