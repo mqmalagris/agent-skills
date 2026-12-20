@@ -23,8 +23,8 @@ Bump it per [SemVer](https://semver.org) when the skill changes:
 | Part | When |
 |------|------|
 | **MAJOR** | Structural change to the repo (layout, install mechanism, mass removal). |
-| **MINOR** | Skills added or removed. |
-| **PATCH** | Edits within the existing set (no add/remove). |
+| **MINOR** | Skills added or removed, or a skill gains a new capability (a new stage, mode or reference). |
+| **PATCH** | Fixes and wording within the existing set. |
 
 ## Changelog
 
