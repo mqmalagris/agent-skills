@@ -76,3 +76,7 @@ pub async fn restore_handler(mut req: Request, env: Env) -> Result<Response> {
     Response::ok("restored")
 }
 EOF
+# an empty docs/intent/, in its own last commit so the pinned hashes above stay as they are:
+# the item goes there as 0001, as it would in a repo that keeps intent items
+mkdir -p docs/intent && touch docs/intent/.gitkeep
+git add docs/intent/.gitkeep && git commit -qm "docs: add the intent folder"

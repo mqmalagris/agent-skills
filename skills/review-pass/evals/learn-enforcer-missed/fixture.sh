@@ -31,6 +31,7 @@ async fn body_cap_on_every_route() {
     }
 }
 EOF
+mkdir -p docs/intent && touch docs/intent/.gitkeep   # the repo keeps intent items, so the item goes there
 git add -A && git commit -qm "test(worker): body cap on every route"
 cat > worker/src/router.rs <<"EOF"
 pub fn router() -> Router {
