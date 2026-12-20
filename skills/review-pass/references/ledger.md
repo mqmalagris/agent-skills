@@ -8,7 +8,7 @@ The ledger is the repo's rule table. Each row is one mistake class: how often it
 
 `~/.claude/review-ledger/<repo>.md`. `<repo>` names the main checkout, so a run inside a worktree finds the same file. Take `git rev-parse --path-format=absolute --git-common-dir`: when its last folder is `.git`, `<repo>` is the folder above it; otherwise (a submodule's `.git/modules/<name>`, a bare repo's `<name>.git`) it's that last folder's own name, without a `.git` suffix. Don't use `--show-toplevel`: inside a dev-flow worktree it returns the worktree's slug, and the run would start a second ledger nobody reads.
 
-When the file doesn't exist, create it with the header below. It lives outside the repo on purpose: a log of a client codebase's recurring mistakes is not something to commit into their history. A client repo's qualitative lint rules, and the record of which rules were validated, live next to it ([qualitative-lints.md](qualitative-lints.md)).
+When the file doesn't exist, create it with the header below. It lives outside the repo on purpose: a log of a client codebase's recurring mistakes is not something to commit into their history. A client repo's qualitative lint rules, and the record of which rules were validated, live next to it ([qualitative-lints.md](qualitative-lints.md)), and so do the follow-up items of an own repo with no `docs/intent/` (Where follow-up items go, below).
 
 ## Format
 
@@ -50,7 +50,8 @@ When the file doesn't exist, create it with the header below. It lives outside t
 
    On a promoted row, any other hit also raises `since promoted`.
 4. **Propose**, per the ladder and escalation rules below.
-5. **Upstream**: look for each class recorded this run in the other ledgers in `~/.claude/review-ledger/`. A class another repo's ledger also has is proposed upstream as a rule in the skill that owns that area (a language idiom to `code-craft`, a review blind spot to `implementation-review`): name the target file and draft the line. Don't edit the skill in this run.
+5. **Upstream**: look for each class recorded this run in the other ledgers in `~/.claude/review-ledger/`, by meaning, not by name. Read each row's class and examples: a row is a match when it describes the same mistake, whatever it's called (`guard-without-test` and `concurrency-guard-without-test`). A mistake another repo's ledger also has is proposed upstream as a rule in the skill that owns that area (a language idiom to `code-craft`, a review blind spot to `implementation-review`): name the target file and draft the line. Don't edit the skill in this run.
+   - **Rename.** For a match under two names, offer to rename both rows to one shared name, one yes or no per pair, so the next run matches by name. On a yes, rename the class in both ledgers and nothing else; if either file can't be written, rename neither and say why in the print line. Offer no rename when a qualitative lint names either class (`qlint:<id>` in the row's `enforced by`, or a rule file next to that repo's ledger whose `class:` is that name): renaming would leave the rule's FAILs counting on a row that no longer exists. Report the match either way.
 6. **Record validations**: for each qualitative lint stage 0 validated and found sound, write its line in the validation record ([qualitative-lints.md](qualitative-lints.md)). The record sits next to the ledger, outside the repo, so this needs no ask.
 7. **Print** one line: `ledger: recorded N, proposed P, promoted K, escaped E, held H, upstream U`, where an upgraded hit counts in `escaped`. Add any rows the repair couldn't read, any old hit `matched by date` or that couldn't be pinned to one change, any proposal still waiting on its follow-up item, and each validation recorded.
 
@@ -65,9 +66,15 @@ A hit that leaves a `watching` row at count 2 or more gets one proposal: a hit o
 3. **qlint**: a qualitative lint, for a rule a judgment can state but no parser can ([qualitative-lints.md](qualitative-lints.md)).
 4. **prose**: a CLAUDE.md line, only when nothing above can catch it, for example a process rule about how a fixture was produced.
 
-The proposal names the class, the level, both hits (the example cell and this run), why each stronger level doesn't work, the planned `enforced by`, and the past commit the new check must fail on: the commit that introduced the earlier hit's mistake. Find it on the earlier hit's file with `git log --format=%h -S"$snippet" -- <file>`, where `$snippet` is a shell variable holding a short piece of the mistaken code (repo text can contain a quote). Take the oldest commit listed: it's the one that added the snippet, while the newest is often the fix that removed it. Before naming it, check that `git show <commit>:<file>` contains the mistake. When nothing turns up, try `git log -- <file>` around the earlier hit's date; when that fails too, write "commit not found" and leave it for the follow-up.
+The proposal names the class, the level, both hits (the example cell and this run), why each stronger level doesn't work, the planned `enforced by`, and a failing example: something the new check must fail on. Take the first of these that exists:
 
-- **Your own repo** (step 1 of the protocol decides): show the proposal and offer to file it as `docs/intent/NNNN-<class>.md` (the next free NNNN). On a yes, write it, then set the row to `proposed:<level>` with the planned `enforced by`. If the write fails, the row keeps its status and the print line says why. A prose proposal skips the item: on a yes, write the line into CLAUDE.md and set the row to `promoted:prose`, enforced by `CLAUDE.md: "<the line's first words>"`, promoted on today, since promoted 0.
+1. **The commit that introduced the oldest hit's mistake.** Find it on that hit's file with `git log --format=%h -S"$snippet" -- <file>`, where `$snippet` is a shell variable holding a short piece of the mistaken code (repo text can contain a quote). Take the oldest commit listed: it's the one that added the snippet, while the newest is often the fix that removed it. When nothing turns up, try `git log -- <file>` around the hit's date.
+2. **The same for each newer hit in the example cell**, then for this run's hit when it's committed on the branch (`git log --format=%h -S"$snippet" <merge-base>..HEAD -- <file>`).
+3. **The mistaken lines themselves**, quoted from this run's diff with their file, when no commit holds the mistake. A mistake fixed before it was committed leaves no commit behind, which is common: the lines are then what the check is written against. Quote the mistaken lines, not the whole hunk.
+
+Before naming a commit, check that `git show <commit>:<file>` contains the mistake. A commit it doesn't hold, or one `git show` can't find (on a branch since deleted, say), is skipped, and the chain moves on. "Commit not found" never stands alone: when no commit holds the mistake, the quoted lines are the failing example.
+
+- **Your own repo** (step 1 of the protocol decides): show the proposal and offer to file it as a follow-up item (Where follow-up items go, below). On a yes, write it, then set the row to `proposed:<level>` with the planned `enforced by`. If the write fails, the row keeps its status and the print line says why. A prose proposal skips the item: on a yes, write the line into CLAUDE.md and set the row to `promoted:prose`, enforced by `CLAUDE.md: "<the line's first words>"`, promoted on today, since promoted 0.
 - **A client repo**: print the proposal in the verdict and write nothing into the repo, not even a CLAUDE.md line; the user carries it through the client's own review. The row still goes to `proposed:<level>`, since the ledger lives outside the repo, and flips when the enforcer reaches the client's default branch.
 - **Declined**: the row keeps its status, and its next hit proposes again.
 - **Pending**: a hit on a `proposed:<level>` row raises the count without a second item. In your own repo the print line names the waiting item. In a client repo, print the proposal again with the new hit: nothing in the repo shows whether the client ever took it.
@@ -76,11 +83,15 @@ The proposal names the class, the level, both hits (the example cell and this ru
 
 A hit on a promoted row that got past its enforcer means the enforcer didn't hold:
 
-- **`promoted:prose`**: propose a check (or a design change) right away. The line was there and the mistake happened anyway. Re-proposing or rewording the line is not escalation.
+- **`promoted:prose`**: propose a stronger enforcer right away. The line was there and the mistake happened anyway. Try a design change and a check first. When neither can state the rule, because it takes judging meaning (whether a plan row's claim matches what the test it names asserts, say), propose a qlint, and say in the proposal why a check and a design can't state it. A rule a parser can see (a test whose only assertions are negated) is a check, not a qlint. Re-proposing or rewording the line is not escalation.
 - **`promoted:check`, `promoted:qlint` or `promoted:design`**: name the enforcer that missed it and why it missed (a test that lists routes by hand doesn't see a new route), then propose widening it or moving one level up.
 - Before escalating, confirm the enforcer still exists, looking where Flip looks. If it's gone, the row goes back to `proposed:<level>`, and the proposal says the enforcer was removed. A migrated prose row names only its file: find the line, and add its first words to `enforced by` when you do.
 
 An escalation proposal is filed or printed like a ladder proposal. Once filed, the row reads `proposed:<new level>` with the new planned enforcer, and `promoted on` and `since promoted` keep their values until the flip resets them.
+
+## Where follow-up items go
+
+In the user's own repo, a follow-up item (a ladder or escalation proposal, or stage 0's add-lint item) is filed as `docs/intent/NNNN-<name>.md` when the repo has a `docs/intent/` folder, with the next free NNNN there. When it doesn't, the item goes next to the ledger, as `~/.claude/review-ledger/<repo>.intent/NNNN-<name>.md` with that folder's own next free NNNN, so nothing new appears in the repo: a folder the repo never had would start a convention nobody chose. `<name>` is the class, or `add-lint`. Either way, say where the item went. A client repo gets no item: its proposals are printed (The ladder, above).
 
 ## Escaped defects
 
