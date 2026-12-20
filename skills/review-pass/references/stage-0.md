@@ -6,38 +6,45 @@ Stage 0 runs whatever the repo already uses to check itself (lint, typecheck, te
 
 ## Which commands
 
-Read the commands from the merge-base's copy of each file (`git show <merge-base>:CLAUDE.md`, `git show <merge-base>:package.json`), not the working tree's: the change under review doesn't get to pick the checks it is held to. When the diff changes one of these files, [Changes to stage 0's own inputs](#changes-to-stage-0s-own-inputs) applies. This stops the change from choosing the command, not from running code: the tests are part of the diff, so stage 0 runs the change's code just as `/run` does.
+Read the commands from the merge-base's copy of each file (`git show <merge-base>:CLAUDE.md`, `git show <merge-base>:.github/workflows/ci.yml`, `git show <merge-base>:package.json`), not the working tree's: the change under review doesn't get to pick the checks it is held to. When the diff changes one of these files, [Changes to stage 0's own inputs](#changes-to-stage-0s-own-inputs) applies. This stops the change from choosing the command, not from running code: the tests are part of the diff, so stage 0 runs the change's code just as `/run` does.
 
 Take them in this order and stop at the first source that names any:
 
 1. **The repo's CLAUDE.md.** Use the commands it says to run before committing. When it names one combined command (`bun run check`, `make ci`), that command is the whole stage: don't add the scripts it wraps. When it names a faster test command than the full suite, use that.
-2. **Manifests at the repo root**, when CLAUDE.md names nothing:
+2. **The CI workflow's check steps**, when CLAUDE.md names nothing. CI is what gates the merge, so its exact commands, flags included (`-D warnings`, `--check`, `--locked`), are what the change will be held to; a guess from a manifest misses them. Read the workflows that run on pull requests or on pushes to the default branch (`.github/workflows/*.yml`; read `.gitlab-ci.yml`, `.circleci/config.yml` or `azure-pipelines.yml` the same way), and take the `run:` command of each check step: a lint, a format check, a typecheck, the tests, or a build that only checks the code compiles. Leave out, and name in the plan line with the reason:
+   - a step that deploys, publishes or releases (`wrangler deploy`, `npm publish`, a docker push, a release build that uploads an artifact);
+   - a step that needs a secret (`secrets.` in its `env:` or `with:`) or a service container;
+   - setup steps (checkout, toolchain install, cache), which check nothing.
+
+   A check done by an action (`uses:`) with no `run:` command can't be run here: report it `not run: CI action <name>`. Run each step once, on this machine, from the job's or step's `working-directory` (the repo root when there's none). A matrix over operating systems or toolchain versions is CI's job, not stage 0's.
+3. **Manifests**, when neither names anything. For each changed file, take the nearest manifest above it, and add the root's when the root has one. Run each manifest's commands from its own folder:
 
    | Manifest | Commands |
    |---|---|
-   | package.json | its `lint`, `typecheck` and `test` scripts (or a `check` script that wraps them), run with the package manager the lockfile names: `bun run` for bun.lock, `pnpm` for pnpm-lock.yaml, `yarn` for yarn.lock, `npm run` otherwise |
+   | package.json | its `lint`, `typecheck` and `test` scripts (or a `check` script that wraps them), run with the package manager the lockfile beside it names: `bun run` for bun.lock, `pnpm` for pnpm-lock.yaml, `yarn` for yarn.lock, `npm run` otherwise |
    | Cargo.toml | `cargo clippy --all-targets` and `cargo test` |
    | Makefile | `make lint`, `make typecheck`, `make test`, for the targets that exist |
    | pyproject.toml | `ruff check` if ruff is configured, `mypy` or `pyright` if configured, `pytest` if there are tests |
    | go.mod | `go vet ./...` and `go test ./...` |
 
-3. **Nothing found.** Say "no checks configured" and skip to the verdict. That's a line in the verdict, not a command that couldn't run, so it doesn't cap the go/no-go.
+   Skip a manifest under `node_modules/`, `vendor/`, `fixtures/` or `testdata/`: it belongs to a dependency or to test data, not to this repo's checks. Skip a workspace member whose workspace root is already in the set, since the root's commands cover it. When one folder holds two manifests (a Cargo.toml and a package.json), take both.
+4. **Nothing found.** Say "no checks configured" and skip to the verdict. That's a line in the verdict, not a command that couldn't run, so it doesn't cap the go/no-go.
 
 Run the full test suite unless CLAUDE.md names a faster command.
 
-**No lint or typecheck.** Before saying so, look past the source the commands came from. A lint or typecheck setup that CLAUDE.md doesn't name (an eslint config, ruff in pyproject.toml, a `lint` script, a tsconfig with a `typecheck` script) means it exists but isn't one of the repo's named checks: say `lint configured but not named in CLAUDE.md: <command>`, run nothing extra, and offer no follow-up. Only when the repo has none at all does the verdict say "no lint or typecheck configured", and stage 0 runs what exists. In the user's own repo (step 1 of the protocol decides), offer a follow-up item in `docs/intent/` (next free `NNNN-add-lint.md`) that names the gap and the tool the stack would use. When an `*-add-lint.md` item is already there, cite it instead of offering a second one. File it on a yes. In a client repo, just print the line.
+**No lint or typecheck.** Before saying so, look past the source the commands came from. A lint or typecheck setup that source doesn't name (an eslint config, ruff in pyproject.toml, a `lint` script, a tsconfig with a `typecheck` script) means it exists but isn't one of the repo's named checks: say `lint configured but not named in <CLAUDE.md or the CI workflow>: <command>`, run nothing extra, and offer no follow-up. Only when the repo has none at all does the verdict say "no lint or typecheck configured", and stage 0 runs what exists. In the user's own repo (step 1 of the protocol decides), offer a follow-up item in `docs/intent/` (next free `NNNN-add-lint.md`) that names the gap and the tool the stack would use. When an `*-add-lint.md` item is already there, cite it instead of offering a second one. File it on a yes. In a client repo, just print the line.
 
-The plan's stage 0 line lists the commands and where they came from, for example `Stage 0 · RUN: bun run check (CLAUDE.md)` or `Stage 0 · RUN: cargo clippy --all-targets, cargo test (Cargo.toml)`, then each qualitative lint rule and the changed files its `paths` match (or that it matches none).
+The plan's stage 0 line lists the commands, where they came from and, when it isn't the root, the folder each runs in, then what it left out and why, then each qualitative lint rule and the changed files its `paths` match (or that it matches none). For example `Stage 0 · RUN: bun run check (CLAUDE.md)`, `Stage 0 · RUN: cargo fmt --all -- --check, cargo clippy --workspace --all-targets -- -D warnings, cargo test --workspace (ci.yml, job check); left out: wrangler deploy (deploys, needs a secret)`, or `Stage 0 · RUN: cargo clippy --all-targets, cargo test (Cargo.toml); bun run test in worker/ (worker/package.json)`.
 
 ## Running
 
-Run each command inline, from the repo root, on the working tree as the review target leaves it. For each one, record the exit code, the names of failing tests, and for lint and typecheck each error's file, line, rule and message.
+Run each command inline, from the folder its source gives (a manifest's own folder, a CI step's `working-directory`) or else the repo root, on the working tree as the review target leaves it. For each one, record the exit code, the names of failing tests, and for lint and typecheck each error's file, line, rule and message.
 
 - **Check, don't fix.** Stage 0 leaves the user's files as it found them. A command that rewrites files (a lint script with `--fix`, a formatter with `--write`, a snapshot update such as `-u`, jest without `--ci`) runs in its check form instead (`eslint` without `--fix`, `prettier --check`, `cargo fmt --check`, `jest --ci`), or is reported `not run: only a fixing form exists`. Take `git status --porcelain` before and after each command. If the tree changed anyway, the verdict lists those files as needs-a-human and leaves them alone: undoing them could also undo the user's own edits to the same files.
 - **Not run.** A command that times out (10 minutes unless CLAUDE.md says the suite is longer) or can't start (missing binary, dependencies not installed) is reported `not run: <reason>`. So is each test that failed because something it needs isn't there (a database, an emulator, the network, a secret), which its own failure output shows by naming the connection, the binary or the variable. Classify test by test, by cause: one suite can hold tests that ran and failed an assertion next to tests that couldn't reach a service, and the first group are real failures. A not-run command or test is never passed, and it is never rerun on the merge-base: the base would fail the same way and look pre-existing.
-- **All skipped.** A suite whose every test skipped (a platform guard, say) is `not run on this platform (N skipped)`, not passed.
+- **Platform skips.** A test that skips itself on this platform (a `skipIf` or `skipUnless` on the OS, `#[cfg(windows)]`, `it.skipIf(process.platform === "win32")`) checked nothing here, even when the rest of its suite passed and the command exited 0. List it `not run on this platform: N tests`, naming them or their class; a suite whose every test skipped is `not run on this platform (N skipped)`. Neither is passed. When CLAUDE.md says where to run the checks (in WSL, a container, on a named machine), run them there instead, and the skip no longer applies; when that place can't be reached here, the command is `not run: <reason>`. A test skipped for another reason (slow, quarantined) isn't a platform skip.
 - **One of several.** When one command errors, the others still run and still count.
-- **Docs-only diff.** The commands run only when CLAUDE.md names docs checks (a markdown lint, a link check). Otherwise they SKIP with "docs-only, no docs checks named". The own-inputs check below runs either way: CLAUDE.md is a docs file, and it's where the commands live.
+- **Docs-only diff.** The commands run only when CLAUDE.md or the CI workflow names docs checks (a markdown lint, a link check). Otherwise they SKIP with "docs-only, no docs checks named". The own-inputs check below runs either way: CLAUDE.md is a docs file, and it's where the commands live.
 
 ## Pre-existing or new
 
@@ -64,7 +71,7 @@ After the commands, run the rules in `.claude/lints/` (and, for a client repo, n
 
 - **New failures** are blockers, one per failing test or new lint error, attributed to stage 0.
 - **Pre-existing failures** get one line each: `pre-existing: test_sync_retry also fails on the merge-base`, or `pre-existing: 11 lint errors, all also on the merge-base`.
-- **Not run, all skipped, unclassified, or files a command changed** are listed with their reason, and they cap the go/no-go at needs-a-human. Unverified is not passed, and only the user can decide to ship without it.
+- **Not run, platform skips, unclassified, or files a command changed** are listed with their reason, and they cap the go/no-go at needs-a-human. Unverified is not passed, and only the user can decide to ship without it.
 - **No lint or typecheck** gets its line, plus the follow-up path when one was filed.
 
 ## Changes to stage 0's own inputs
@@ -72,6 +79,7 @@ After the commands, run the rules in `.claude/lints/` (and, for a client repo, n
 Check this on every diff, docs-only included. Compare these files between the merge-base and the review target, using the target's own diff limited to them: `git diff <merge-base> -- <paths>` plus any of them that are untracked for the default working-tree target, `git diff --cached <merge-base> -- <paths>` for `--staged`, `git diff <range> -- <paths>` for a commit range.
 
 - the CLAUDE.md lines that name stage 0's commands,
+- the CI workflow steps they come from, and the workflow's triggers, `working-directory` and job conditions, which decide whether and where a step runs,
 - the manifest entries those commands come from (a `scripts` entry in package.json, a Makefile target, `[lints]` or an alias in Cargo.toml),
 - lint and typecheck config (an eslint config, tsconfig, clippy.toml, ruff settings),
 - a script a stage 0 command runs (`lint.sh`, `test.sh`),
