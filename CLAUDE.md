@@ -12,4 +12,4 @@ Promoted from repeat review findings (each class seen in two separate reviews).
 
 ## Checks
 
-Run these before committing (review-pass stage 0 picks them up): `python3 scripts/validate_repo.py` and `python3 -m unittest discover -s scripts/tests`. The skills' eval suites are not part of this: the pre-push hook and publish-skill gate on them.
+Run these before committing (review-pass stage 0 picks them up): `python3 scripts/validate_repo.py` and `python3 -m unittest discover -s scripts/tests`. On Windows, run both in WSL from the repo root, naming a distro that has python3 (the default one may not): `wsl.exe -d Ubuntu -e python3 scripts/validate_repo.py` and `wsl.exe -d Ubuntu -e python3 -m unittest discover -s scripts/tests`. Natively, `test_release` skips, since its fake `gh` is a POSIX script. The skills' eval suites are not part of this: the pre-push hook and publish-skill gate on them.
