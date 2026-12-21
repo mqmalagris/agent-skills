@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: stage0-rust-cfg-block-runs
+context:
+  scaffold_script: fixture.sh
