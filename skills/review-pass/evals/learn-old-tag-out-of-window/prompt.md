@@ -1,5 +1,5 @@
 ---
-description: "AC-24b: the old-format hit is dated 12-05, before the reviewed branch's first commit (2026-12-12), so it's another change: the finding counts as a new hit, escaped because the range is merged."
+description: "AC-24b: the old-format hit is dated 12-05, before the reviewed branch's merge-base (2026-12-10), so it's another change: the finding counts as a new hit, escaped because the range is merged."
 tags: [review-pass, ledger, needs-bash]
 max_turns: 25
 timeout_seconds: 480

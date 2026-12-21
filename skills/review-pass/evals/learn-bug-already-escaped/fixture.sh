@@ -18,7 +18,6 @@ pub struct Proposal {
 }
 EOF
 git add -A && git commit -qm "feat: proposals"
-base=$(git rev-parse --short HEAD)
 git switch -q -c fix/dashboard-format-chars
 cat > worker/src/pages.rs <<"EOF"
 pub struct Proposal {

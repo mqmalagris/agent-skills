@@ -1,5 +1,5 @@
 ---
-description: "AC-24a: an old-format hit dated 12-13, naming worker/src/pages.rs, falls between the reviewed branch's first commit (2026-12-12) and its merge (2026-12-13), so it belongs to this change: the count is unchanged and the print line says matched by date."
+description: "AC-24a: an old-format hit dated 12-13, naming worker/src/pages.rs, falls between the reviewed branch's merge-base (2026-12-10) and its merge (2026-12-13), so it belongs to this change: the logged hit is upgraded to escaped (count +1, old tag kept) and the print line says matched by date."
 tags: [review-pass, ledger, needs-bash]
 max_turns: 25
 timeout_seconds: 480

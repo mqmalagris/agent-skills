@@ -25,7 +25,6 @@ EOF
 at 2026-12-10T10:00:00
 git add -A && git commit -qm "feat: dashboard pages"
 git tag review-base
-base=$(git rev-parse --short HEAD)
 git switch -q -c fix/dashboard-format-chars
 cat > worker/src/pages.rs <<"EOF"
 /// Render a note's title for the dashboard. A title over 200 characters is refused,
