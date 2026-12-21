@@ -37,7 +37,7 @@ Run in this order — cheapest signal and hardest gate first.
 
 | Stage | Order | Gate (RUN only when true) |
 |-------|-------|---------------------------|
-| **stage 0** (repo checks) | 0 | Every depth, every diff: the bug fix that breaks another test is the case it exists for. On a docs-only diff the commands run only when CLAUDE.md names docs checks, but the check on stage 0's own inputs always runs, since CLAUDE.md is a docs file. [references/stage-0.md](references/stage-0.md). |
+| **stage 0** (repo checks) | 0 | Every depth, every diff: the bug fix that breaks another test is the case it exists for. On a docs-only diff the commands run only when CLAUDE.md or the CI workflow names docs checks, but the check on stage 0's own inputs always runs, since CLAUDE.md is a docs file. [references/stage-0.md](references/stage-0.md). |
 | **`/run`** (live check) | 1 | Diff has runtime surface. SKIP for docs/test-only diffs — nothing to drive. No app to launch is not a reason to skip: for a library or a lone module, `/run` calls the changed code directly. |
 | **code-review** | 2 | Anything beyond a trivial one-liner. Hunts correctness bugs in the diff. |
 | **implementation-review** | 3 | Always at default depth, for a real change. At `quick`: RUN `--tests-only` when the diff adds, edits or deletes a test file, otherwise SKIP. Either way it reviews this review's own target. Seven parallel checks; **its check 7 already runs security-audit**, so this covers the baseline security pass. |

@@ -4,6 +4,8 @@ All notable changes to this collection are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+- `review-pass` 0.8.0: when CLAUDE.md names no commands, stage 0 runs the check steps of the CI workflows that gate pull requests (lint, format check, typecheck, tests, check-only builds, with CI's exact flags), once, on this machine, from each step's working directory, and names what it left out (deploy, publish, steps needing a secret or a service) and checks done by an action it can't run; with no CI either, it reads the nearest manifest above each changed file plus the root, run from its own folder, skipping dependency and fixture folders and workspace members the root covers; a test that skips itself on this platform is reported not run and caps the verdict, unless CLAUDE.md says where to run the checks; a diff to the CI steps stage 0 took its commands from is quoted as needs-a-human
+
 ## [0.17.0] - 2026-12-19
 
 - ai-estimate: calibration example 4, measured accuracy of 11 quoted estimates vs logged time, with per-item release cost and outside-dependency lessons
