@@ -1,5 +1,5 @@
 ---
-description: "AC-30b: in the user's own repo whose docs/intent/ holds 0013-sync-retry.md, a ladder proposal the user says yes to is filed as docs/intent/0014-<class>.md, as in 0.7.0."
+description: "AC-30b: in the user's own repo whose docs/intent/ holds 0013-sync-retry.md, a ladder proposal the user says yes to is filed as docs/intent/0014-<class>.md, as in 0.7.0. Also the rule of AC-37b (0.9.1): run from the main checkout, an item still goes to its docs/intent/, not next to the ledger."
 tags: [review-pass, ledger, needs-bash]
 max_turns: 25
 timeout_seconds: 480

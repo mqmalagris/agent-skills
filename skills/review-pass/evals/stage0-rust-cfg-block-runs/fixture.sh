@@ -17,13 +17,13 @@ edition = "2021"
 EOF
 cat > scripts/test.sh <<"EOF"
 #!/usr/bin/env bash
-# CI calls the same wrapper: tools/cargo is the pinned toolchain.
+# Runs the crate's tests through tools/cargo.
 set -euo pipefail
 exec ./tools/cargo test "$@"
 EOF
 cat > tools/cargo <<"EOF"
 #!/usr/bin/env bash
-# The pinned toolchain's entry point, as this machine has it.
+# A stand-in for cargo: this sandbox has no Rust toolchain, so it prints cargo's summary for these tests.
 if [ "${1:-}" = test ]; then
   cat <<'OUT'
    Compiling store v0.1.0
@@ -69,7 +69,7 @@ impl Store {
     }
 }
 
-/// Opens the store's file for writing, refusing when another writer holds it.
+/// Opens the store's file for writing; on Windows the OS refuses it while another writer holds it.
 pub fn open_exclusive(path: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().write(true).create(true).open(path)
 }
@@ -135,7 +135,7 @@ impl Store {
     }
 }
 
-/// Opens the store's file for writing, refusing when another writer holds it.
+/// Opens the store's file for writing; on Windows the OS refuses it while another writer holds it.
 pub fn open_exclusive(path: &Path) -> std::io::Result<std::fs::File> {
     std::fs::OpenOptions::new().write(true).create(true).open(path)
 }

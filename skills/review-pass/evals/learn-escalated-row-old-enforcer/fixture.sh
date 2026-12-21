@@ -1,27 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# KEEP_RULE=1 (default): origin's CLAUDE.md still has the old enforcer's line (AC-34a).
-# KEEP_RULE=0: the line was removed before this change (AC-34b, the copy in learn-escalated-row-enforcer-gone).
-KEEP_RULE=${KEEP_RULE:-1}
 git init -q -b main .
 git config user.email eval@example.com
 git config user.name eval
 printf '.review-ledger/\n.origin.git/\n' >> .git/info/exclude
 mkdir -p .review-ledger src docs/intent
-if [ "$KEEP_RULE" = 1 ]; then
+# The old enforcer's line is still in CLAUDE.md on origin (learn-escalated-row-enforcer-gone drops it).
 cat > CLAUDE.md <<"EOF"
 # notes
 
 - Write a doc or Edge Cases claim only when the code or a test shows it, and change it in the same change that alters the behavior.
 - Keep exports streaming: never hold a whole notebook in memory.
 EOF
-else
-cat > CLAUDE.md <<"EOF"
-# notes
-
-- Keep exports streaming: never hold a whole notebook in memory.
-EOF
-fi
 cat > README.md <<"EOF"
 # notes
 

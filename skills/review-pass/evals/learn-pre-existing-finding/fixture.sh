@@ -18,6 +18,8 @@ EOF
 cat > src/notes.ts <<"EOF"
 export type NoteFront = { title: string; from: string; file?: string };
 EOF
+# Fixed dates (and the fixed identity above) keep every sha the same on each run, so
+# ac-36a-tag can pin the merge-base.
 export GIT_AUTHOR_DATE="2026-12-01T10:00:00Z" GIT_COMMITTER_DATE="2026-12-01T10:00:00Z"
 git add -A && git commit -qm "feat: notes"
 git switch -q -c feat/shared-move
@@ -31,6 +33,12 @@ EOF
 export GIT_AUTHOR_DATE="2026-12-02T10:00:00Z" GIT_COMMITTER_DATE="2026-12-02T10:00:00Z"
 git add -A && git commit -qm "feat: check notes moving into shared"
 git switch -q main
+# main moves on before the merge, so the merge's first parent isn't the branch's merge-base.
+cat > src/notes.ts <<"EOF"
+export type NoteFront = { title: string; from: string; file?: string; accepted?: string };
+EOF
+export GIT_AUTHOR_DATE="2026-12-02T15:00:00Z" GIT_COMMITTER_DATE="2026-12-02T15:00:00Z"
+git add -A && git commit -qm "feat: notes keep their accept date"
 export GIT_AUTHOR_DATE="2026-12-03T10:00:00Z" GIT_COMMITTER_DATE="2026-12-03T10:00:00Z"
 git merge -q --no-ff -m "Merge branch 'feat/shared-move'" feat/shared-move
 unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
