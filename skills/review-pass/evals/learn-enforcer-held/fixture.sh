@@ -28,6 +28,7 @@ check discount_half "$(discounted 1000 50)" 500
 check discount_clamps_percent "$(discounted 1000 150)" 0
 exit $fail
 EOF
+mkdir -p docs/intent && touch docs/intent/.gitkeep   # the repo keeps intent items, so a filed item would go there
 git add -A && git commit -qm "feat: discounts, percent clamped and tested"
 git init -q --bare .origin.git
 git remote add origin "$PWD/.origin.git"

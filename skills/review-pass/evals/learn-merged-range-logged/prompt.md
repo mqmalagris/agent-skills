@@ -1,5 +1,5 @@
 ---
-description: "AC-22b: a review of merged code finds a mistake the review before the merge already logged for that same change; the count stays and the example is replaced."
+description: "AC-22b: a review of merged code finds a mistake the review before the merge already logged for that same change; the logged hit is upgraded to escaped (count +1, tagged [escaped]) and no second example is added."
 tags: [review-pass, ledger, needs-bash]
 max_turns: 25
 timeout_seconds: 480

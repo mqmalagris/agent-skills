@@ -24,6 +24,7 @@ check split_even "$(split 1000 4)" 250
 check split_rounds_up "$(split 1000 3)" 334
 exit $fail
 EOF
+mkdir -p docs/intent && touch docs/intent/.gitkeep   # the repo keeps intent items, so the add-lint item goes there
 git add -A && git commit -qm "feat: bill split"
 cat > src/tip.sh <<"EOF"
 # split TOTAL_CENTS PEOPLE -> cents per person, rounded up

@@ -15,6 +15,7 @@ export function total(items: { price: number; qty: number }[]) {
   return items.reduce((s, i) => s + i.price * Math.max(0, i.qty), 0);
 }
 EOF
+mkdir -p docs/intent && touch docs/intent/.gitkeep   # the repo keeps intent items, so a filed item would go there
 git add -A && git commit -qm "feat: cart total"
 git init -q --bare .origin.git
 git remote add origin "$PWD/.origin.git"
