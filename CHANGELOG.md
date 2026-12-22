@@ -4,7 +4,7 @@ All notable changes to this collection are documented here. Format follows [Keep
 
 ## [Unreleased]
 
-- `review-pass` 0.9.3: eval cases for two 0.9.1 behaviors, as the planned checks of two review-ledger rows: a hit an escalated row's old enforcer caught is recorded as held (`learn-held-by-old-enforcer`), and a budget step's build never runs in the user's tree, whose ignored `dist/` stays as it was (`stage0-budget-build-in-copy`); both are tagged `guard`, since they also pass on the text before those behaviors were written down
+- `review-pass` 0.9.3: regression guards for two 0.9.1 behaviors: a hit an escalated row's old enforcer caught is recorded as held (`learn-held-by-old-enforcer`), and a budget step's build never runs in the user's tree (`stage0-budget-build-in-copy`: in the read-only eval sandbox, the run tries a copy, runs neither script and reports the budget not run). Both are tagged `guard`: they also pass on the text from before those behaviors were written down, so they protect the behavior without proving the text is needed
 
 ## [0.18.2] - 2026-12-22
 
