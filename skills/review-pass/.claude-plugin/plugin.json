@@ -1,6 +1,6 @@
 {
   "name": "review-pass",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Single review-only entry point for an existing diff \u2014 runs the repo's own lint, typecheck, tests and qualitative lints (stage 0) \u2192 a live-run check \u2192 code-review \u2192 implementation-review (and security-audit only when the change touches a trust boundary), then consolidates every finding into one go/no-go verdict and records confirmed ones in a review ledger that turns repeat mistakes into checks.",
   "author": {
     "name": "Matheus Malagris",
