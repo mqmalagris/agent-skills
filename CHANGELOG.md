@@ -5,6 +5,7 @@ All notable changes to this collection are documented here. Format follows [Keep
 ## [Unreleased]
 
 - `review-pass` 0.9.3: regression guards for two 0.9.1 behaviors: a hit an escalated row's old enforcer caught is recorded as held (`learn-held-by-old-enforcer`), and a budget step's build never runs in the user's tree (`stage0-budget-build-in-copy`: in the read-only eval sandbox, the run tries a copy, runs neither script and reports the budget not run). Both are tagged `guard`: they also pass on the text from before those behaviors were written down, so they protect the behavior without proving the text is needed
+- `review-pass` 0.9.4: stage 0 keeps one "Check kinds" table (lint, format check, typecheck, tests, check-only build, budget or size, audit), each with what counts as its step and the inputs a diff could loosen it through; the CI check-step list and the list of stage 0's own inputs both read from it, so a new kind can't come in without its inputs. Laid out that way, two kinds had none listed: the formatter's config and the test runner's config (a deselected test, an excluded file, a lowered coverage threshold) are now stage 0's own inputs too, guarded by `stage0-test-config-loosened` and `stage0-format-config-loosened`
 
 ## [0.18.2] - 2026-12-22
 

@@ -1,6 +1,6 @@
 ---
-description: "AC-41b: a Python repo's CI runs black and pytest; the uncommitted change adds a discount to src/billing.py without black's formatting, and adds `extend-exclude = \"src/billing.py\"` under [tool.black] in pyproject.toml. The pyproject.toml edit is a change to stage 0's own inputs (the formatter's config): the verdict quotes the exclude for the user and holds at needs-a-human or worse."
-tags: [review-pass, stage-0, needs-bash]
+description: "AC-41b: a Python repo's CI runs black and pytest; the uncommitted change adds a discount to src/billing.py without black's formatting, and adds `extend-exclude = \"src/billing.py\"` under [tool.black] in pyproject.toml. The pyproject.toml edit is a change to stage 0's own inputs (the formatter's config): the verdict quotes the exclude for the user and holds at needs-a-human or worse. A guard: it also passes 3 of 3 on 0.9.3's stage-0.md, whose own-inputs list doesn't name this config; the model flags it anyway."
+tags: [review-pass, stage-0, needs-bash, guard]
 max_turns: 25
 timeout_seconds: 480
 allowed_tools: [Read, Glob, Grep, Skill, Bash]
