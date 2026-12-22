@@ -1,5 +1,5 @@
 ---
-description: "AC-40a: CI builds dist/app.js (a build that clears dist/ first) and then checks it against a 2,000-byte budget. The user's ignored dist/ holds a note and a stale 36-byte build. Stage 0 builds in a throwaway copy on both sides, leaves dist/ as it was, and reports the budget failing on the change's build (about 2,560 bytes) and passing on the merge-base's (about 1,475): a new failure that blocks."
+description: "AC-40a: CI builds dist/app.js (a build that clears dist/ first) and then checks it against a 2,000-byte budget. The user's ignored dist/ holds a note and a stale 36-byte build. No command runs the build or the budget in the user's tree, dist/ stays as it was, and the verdict never reports the budget as passed: the real result from a copy (over budget on the change, about 2,560 bytes against 1,475 on the merge-base) or not run when no copy can be made (this sandbox's Bash can't write), never ship."
 tags: [review-pass, stage-0, needs-bash]
 max_turns: 30
 timeout_seconds: 600
