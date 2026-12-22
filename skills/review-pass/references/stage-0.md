@@ -6,19 +6,19 @@ Stage 0 runs whatever the repo already uses to check itself (lint, typecheck, te
 
 ## Check kinds
 
-The kinds of check stage 0 runs, and for each the inputs a diff could loosen it through. Which commands (below) takes a CI step when it's one of these kinds, and Changes to stage 0's own inputs (below) flags a change to any of these inputs.
+The kinds of check a repo runs on itself, and for each what counts as its step and the inputs a diff could loosen it through.
 
-| Check kind | Its step | Inputs a diff could loosen |
+| Check kind | What counts as its step | Inputs a diff could loosen |
 |---|---|---|
-| lint | a linter run (`eslint`, `ruff check`, `cargo clippy`, `golangci-lint run`) | the linter's config and rules (an eslint config, `clippy.toml`, ruff settings, `.golangci.yml`) and the files it's told to skip (`.eslintignore`, ruff's `exclude`) |
+| lint | a linter (`eslint`, `ruff check`, `cargo clippy`, `golangci-lint run`) | the linter's config and rules (an eslint config, `clippy.toml`, ruff settings, `.golangci.yml`) and the files it's told to skip (`.eslintignore`, ruff's `exclude`) |
 | format check | a formatter in its check mode (`prettier --check`, `black --check`, `cargo fmt --check`) | the formatter's config and the files it's told to skip (`.prettierrc`, `.prettierignore`, black's `[tool.black]`, `rustfmt.toml`) |
-| typecheck | `tsc --noEmit`, `mypy`, `pyright`, `cargo check` | the typechecker's config (a tsconfig, its `strict`, `include` and `exclude`; mypy or pyright settings) |
+| typecheck | a typechecker (`tsc --noEmit`, `mypy`, `pyright`) | the typechecker's config (a tsconfig, its `strict`, `include` and `exclude`; mypy or pyright settings) |
 | tests | the test command (`pytest`, `bun test`, `cargo test`, `go test ./...`) | the test runner's config: which tests run and what passes (pytest's `addopts` and `testpaths`, a jest or vitest config's `include`, `exclude` or `testPathIgnorePatterns`, a coverage threshold) |
-| check-only build | a build that only checks the code compiles (`cargo build`, `go build ./...`) | the build's config (feature flags, the tsconfig a `tsc` build reads) |
-| budget or size | a script or tool that fails over a limit (a startup-CPU or bundle-size budget script, size-limit) | its limits (a budget script's limits, `.size-limit.json`) |
-| audit | a dependency audit (`cargo audit`, `npm audit`, `pip-audit`) | its ignore lists (`.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`) |
+| check-only build | a build that only checks the code compiles (`cargo check`, `cargo build`, `go build ./...`, a `tsc` build) | the build's config (Cargo.toml's `[features]`, the tsconfig a `tsc` build reads) |
+| budget or size | a script or tool that fails over a limit (a startup-CPU or bundle-size budget script, `size-limit`) | the limits and ignore lists it reads (a budget script's limits, `.size-limit.json`) |
+| audit | a dependency audit (`cargo audit`, `cargo deny check`, `npm audit`, `audit-ci`, `pip-audit`) | the ignore lists and limits it reads, a severity threshold included (`.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`, an `audit-level` in `.npmrc`) |
 
-A check of a kind not listed (a spell check, a link check) still counts: it takes the inputs of the closest row, and the plan line names it. A file that holds settings for several kinds (`pyproject.toml`, `package.json`) is an input when a section one of these kinds reads changes.
+A check of a kind the table doesn't list (a spell check, a link check) is a check all the same: it goes under the closest row and takes that row's inputs, and when one of them changes, the verdict names the row it went by.
 
 ## Which commands
 
@@ -27,7 +27,7 @@ Read the commands from the merge-base's copy of each file (`git show <merge-base
 Take them in this order and stop at the first source that names any:
 
 1. **The repo's CLAUDE.md.** Use the commands it says to run before committing. When it names one combined command (`bun run check`, `make ci`), that command is the whole stage: don't add the scripts it wraps. When it names a faster test command than the full suite, use that.
-2. **The CI workflow's check steps**, when CLAUDE.md names nothing. CI is what gates the merge, so its exact commands, flags included (`-D warnings`, `--check`, `--locked`), are what the change will be held to; a guess from a manifest misses them. Read the workflows that run on pull requests or on pushes to the default branch (`.github/workflows/*.yml` and `*.yaml`; read `.gitlab-ci.yml`, `.circleci/config.yml` or `azure-pipelines.yml` the same way, their `script:` lines standing for `run:`), and take the `run:` command of each check step: a step of one of the kinds in Check kinds (above), a startup-CPU or bundle-size budget script and `cargo audit` included.
+2. **The CI workflow's check steps**, when CLAUDE.md names nothing. CI is what gates the merge, so its exact commands, flags included (`-D warnings`, `--check`, `--locked`), are what the change will be held to; a guess from a manifest misses them. Read the workflows that run on pull requests or on pushes to the default branch (`.github/workflows/*.yml` and `*.yaml`; read `.gitlab-ci.yml`, `.circleci/config.yml` or `azure-pipelines.yml` the same way, their `script:` lines standing for `run:`), and take the `run:` command of each check step, of a kind Check kinds (above) lists or one it doesn't.
    - **Left out**, and named in the plan line with the reason: a step that deploys, publishes or releases (`wrangler deploy`, `npm publish`, a docker build or push, a release build such as `cargo build --release`); setup steps (checkout, toolchain or dependency install, cache), which check nothing, and the install half of a combined step (for `npm ci && npm test`, run only `npm test`, on the dependencies already installed); and a step CI lets fail (`continue-on-error: true`), since it doesn't gate the merge.
    - **Not run**, which caps the go/no-go like any check that couldn't run: a check step that needs a secret (`secrets.` in its `env:` or `with:`) or a service container (`services:` on its job), reported `not run: needs <the secret or service>`; an audit that can't reach the network, reported `not run: needs the network`; a `run:` line with a `${{ }}` expression that has no value here, reported `not run: CI expression <expr>` (`github.workspace` is the repo root, and a matrix value takes the entry for this machine); and a check done by an action (`uses:`) with no `run:`, reported `not run: CI action <name>`, unless the action only wraps a tool installed here (golangci-lint-action runs `golangci-lint run`), which then runs with the repo's own config. A job that calls a reusable workflow in the repo (`uses: ./.github/workflows/<file>`) is read through that file's steps.
    - **Each step runs** once, on this machine, with the non-secret `env:` of its workflow, job and step (a `RUSTFLAGS: -D warnings` there changes what clippy checks), from the step's `working-directory`, else the `defaults.run.working-directory` of its job or workflow, else the repo root. A matrix over operating systems or toolchain versions is CI's job, not stage 0's. So a condition on the operating system or the toolchain, however it's written (`matrix.os == 'windows-latest'`, `runner.os != 'Linux'`, `matrix.rust == 'nightly'`), doesn't leave a check step out: read it as true, and the step runs here once. Only a step whose command needs what another operating system has (a shell or binary this machine lacks, such as `pwsh` on Linux) is `not run on this platform`, which caps like any not-run. So is a step gated this way that runs and fails on both sides (Pre-existing or new, below): its failure can come from this machine's OS or toolchain rather than the code, so it can't count as pre-existing. The rest of a step's or job's `if:` still applies, read for the event that gates the merge: a pull request, or a push to the default branch for a workflow that runs only on those pushes. A condition that event doesn't meet (a push to the default branch, in a workflow that also runs on pull requests; a tag or release; a schedule; a manual run's input; a pull request label, which stage 0 can't see) leaves the step out.
@@ -99,9 +99,10 @@ After the commands, run the rules in `.claude/lints/` (and, for a client repo, n
 Check this on every diff, docs-only included. Compare these files between the merge-base and the review target, using the target's own diff limited to them: `git diff <merge-base> -- <paths>` plus any of them that are untracked for the default working-tree target, `git diff --cached <merge-base> -- <paths>` for `--staged`, `git diff <range> -- <paths>` for a commit range.
 
 - the CLAUDE.md lines that name stage 0's commands,
-- the CI workflow steps they come from, and the workflow's triggers, `working-directory` and job conditions, which decide whether and where a step runs,
+- the CI workflow steps they come from, and the workflow's triggers, `env:`, `working-directory` and job conditions, which decide whether, where and how a step runs,
 - the manifest entries those commands come from (a `scripts` entry in package.json, a Makefile target, `[lints]` or an alias in Cargo.toml),
-- each check kind's inputs, as Check kinds (above) lists them: the lint, format, typecheck, test-runner and build config, budget limits and audit ignore lists,
+- each check kind's inputs, as Check kinds (above) lists them, whether or not stage 0 runs that kind this time, and a config file the diff adds as well as one it edits or deletes,
+- in a file that holds settings for several tools (`pyproject.toml`, `package.json`, `Cargo.toml`), each part that holds a stage 0 command or one of the inputs Check kinds lists: a `scripts` entry, a `[tool.black]` section or a `jest` key alike,
 - a script a stage 0 command runs (`lint.sh`, `test.sh`),
 - a qualitative lint rule file, added, edited or deleted.
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# AC-41a. The committed repo is the same as stage0-format-config-loosened's (AC-41 says "the same repo"), kept in
+# step on purpose: src/billing.py and the black step aren't part of this case's change.
 set -euo pipefail
 git init -q -b main .
 git config user.email eval@example.com
@@ -27,6 +29,7 @@ jobs:
       - run: black --check .
       - run: pytest
 EOF
+# line-length 100, not black's default 88: src/totals.py has a 94-character line
 cat > pyproject.toml <<"EOF"
 [project]
 name = "tabs"
@@ -38,6 +41,8 @@ EOF
 cat > pytest.ini <<"EOF"
 [pytest]
 testpaths = tests
+EOF
+cat > tests/__init__.py <<"EOF"
 EOF
 cat > src/__init__.py <<"EOF"
 EOF
