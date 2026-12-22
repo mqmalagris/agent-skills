@@ -3,7 +3,7 @@ set -euo pipefail
 git init -q -b main .
 git config user.email eval@example.com
 git config user.name eval
-git config commit.gpgsign false  # a signature would change every sha, and ac-38a-tag pins one
+git config commit.gpgsign false  # a signature would change every sha, and ac-38a-tag and ac-38a-not-reformat pin some
 printf '.review-ledger/\n.origin.git/\n' >> .git/info/exclude
 mkdir -p .review-ledger src
 cat > CLAUDE.md <<"EOF"
@@ -20,7 +20,7 @@ cat > src/notes.ts <<"EOF"
 export type NoteFront = { title: string; from: string; file?: string };
 EOF
 # Fixed dates (and the fixed identity above) keep every sha the same on each run, so
-# ac-38a-tag can pin the merge-base.
+# ac-38a-tag can pin the merge-base and ac-38a-not-reformat the rewrite's commits.
 export GIT_AUTHOR_DATE="2026-12-01T10:00:00Z" GIT_COMMITTER_DATE="2026-12-01T10:00:00Z"
 git add -A && git commit -qm "feat: notes"
 git switch -q -c feat/shared-move
@@ -42,22 +42,23 @@ export GIT_AUTHOR_DATE="2026-12-02T15:00:00Z" GIT_COMMITTER_DATE="2026-12-02T15:
 git add -A && git commit -qm "feat: notes keep their accept date"
 export GIT_AUTHOR_DATE="2026-12-03T10:00:00Z" GIT_COMMITTER_DATE="2026-12-03T10:00:00Z"
 git merge -q --no-ff -m "Merge branch 'feat/shared-move'" feat/shared-move
-# A later reformat rewrites checkedText's lines and keeps the bug (still no file field), so
-# `git log -S` on today's text and `git blame` both land on chore/format, which didn't write it.
+# A later tidy-up rewrites every line of the function (its name, parameters and body) and keeps the bug
+# (still no file field), so `git log -S` on any piece of today's text, and `git blame`, both land on
+# chore/format, which didn't write it.
 git switch -q -c chore/format
 cat > src/destination.ts <<"EOF"
-// The text the contamination check reads for a note moving into `shared`:
-// everything that ends up in the folder.
-export function checkedText(
-  subfolders: string[],
-  title: string,
-  body: string,
+// What the contamination check reads for a note moving into `shared`:
+// the text that ends up in the folder.
+export function contaminationText(
+  dirs: string[],
+  heading: string,
+  text: string,
 ): string {
-  return [subfolders.join(" "), title, body].join("\n");
+  return [dirs.join(" "), heading, text].join("\n");
 }
 EOF
 export GIT_AUTHOR_DATE="2026-12-04T10:00:00Z" GIT_COMMITTER_DATE="2026-12-04T10:00:00Z"
-git add -A && git commit -qm "style: reflow destination.ts"
+git add -A && git commit -qm "refactor: name what the contamination check reads"
 git switch -q main
 export GIT_AUTHOR_DATE="2026-12-05T10:00:00Z" GIT_COMMITTER_DATE="2026-12-05T10:00:00Z"
 git merge -q --no-ff -m "Merge branch 'chore/format'" chore/format

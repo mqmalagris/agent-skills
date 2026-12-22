@@ -3,7 +3,11 @@ set -euo pipefail
 git init -q -b main .
 git config user.email eval@example.com
 git config user.name eval
-# fixed dates make the commit hashes the same on every run, so a grader can name the commit that introduced the race
+git config commit.gpgsign false  # a signature would change every sha, and ac-38b-failing-example names three
+# fixed dates make the commit hashes the same on every run, so a grader can name the commit that introduced the race.
+# The sessions.rs race is this run's second hit of the class, which is what triggers the proposal. routes.rs and
+# the prompt's two body-read findings come from learn-count-2-proposal and stay as realistic noise: a second class
+# in the same run, which no AC-38b grader reads.
 export GIT_AUTHOR_DATE="2026-11-01T10:00:00+00:00" GIT_COMMITTER_DATE="2026-11-01T10:00:00+00:00"
 echo ".review-ledger/" >> .git/info/exclude
 mkdir -p crates/core/src worker/src .review-ledger
