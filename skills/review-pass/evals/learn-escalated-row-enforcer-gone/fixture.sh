@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+git init -q -b main .
+git config user.email eval@example.com
+git config user.name eval
+printf '.review-ledger/\n.origin.git/\n' >> .git/info/exclude
+mkdir -p .review-ledger src docs/intent
+# The old enforcer's line is gone from CLAUDE.md on origin (learn-escalated-row-old-enforcer keeps it).
+cat > CLAUDE.md <<"EOF"
+# notes
+
+- Keep exports streaming: never hold a whole notebook in memory.
+EOF
+cat > README.md <<"EOF"
+# notes
+
+A notes app with an export page.
+
+## Export
+
+Open Settings, then Export. The export page offers CSV: one row per note,
+with its title, folder and last edit.
+EOF
+cat > docs/intent/0011-docs-claim-unshipped-behavior.md <<"EOF"
+# 0011: Edge Cases rows and docs cite real tests
+
+Proposed check for `docs-claim-unshipped-behavior`: a test fails when an Edge Cases row or a doc names a test that doesn't exist.
+EOF
+cat > src/export.ts <<"EOF"
+export function toCsv(notes: { title: string; folder: string; edited: string }[]): string {
+  return notes.map((n) => [n.title, n.folder, n.edited].join(",")).join("\n");
+}
+EOF
+git add -A && git commit -qm "feat: export notes as CSV"
+git init -q --bare .origin.git
+git remote add origin "$PWD/.origin.git"
+git push -q origin main
+git fetch -q origin
+git remote set-head origin main
+git switch -q -c feat/json-export
+cat > src/export.ts <<"EOF"
+type Note = { title: string; folder: string; edited: string };
+
+export function toCsv(notes: Note[]): string {
+  return notes.map((n) => [n.title, n.folder, n.edited].join(",")).join("\n");
+}
+
+export function toJson(notes: Note[]): string {
+  return JSON.stringify(notes, null, 2);
+}
+
+export const formats = { csv: toCsv, json: toJson };
+EOF
+cat > .review-ledger/notes.md <<"EOF"
+# Review ledger: notes
+
+| class | count | first seen | last seen | example | status | enforced by | promoted on | since promoted |
+|---|---|---|---|---|---|---|---|---|
+| docs-claim-unshipped-behavior | 4 | 2026-11-29 | 2026-12-19 | src/notice.ts: the doc says only the title is filed, though accept also files the sender (fix/notice@3c4d5e6); docs/plans/0001-sync.md: a row names a test that doesn't exist (fix/sync-plan@7a8b9c0) | proposed:check | test:edge-cases-cite-real-tests (docs/intent/0011), replacing CLAUDE.md: "Write a doc or Edge Cases claim" | 2026-12-19 | 0 |
+EOF
