@@ -124,7 +124,7 @@ The ladder's failing example and Record's pre-existing finding both need the com
    - if the lines still exist at `<rev>`'s end, take the commit `git blame -L <a>,<b> <rev's end> -- <file>` gives for them (the nearest lines, for an omission);
    - if they're gone (the mistake was fixed since), take the commits `git log --format=%h <rev> -- <file>` lists around the hit's date.
 2. **Walk back.** A candidate can be a commit that only rewrote the lines (a reformat, a rename, a query moved into a constant): it's the oldest `-S` hit for the rewritten text, and the last commit blame sees. From the candidate, walk back through `git log --follow --no-merges --format=%h <candidate> -- <file>` while `git show <commit>:<file>` still holds the mistake, judged by what the code does, not by matching its text; read each commit's file under the name it had there (`--name-only` prints it), since `--follow` crosses renames. The oldest commit that still holds it is the one that introduced it. The walk stops at the first commit without the mistake, so a mistake fixed and later written again names the start of its latest run.
-3. **Check.** Never name a commit whose `git show <commit>:<file>` doesn't hold the mistake. A commit `git show` can't find (on a branch since deleted, say) is skipped. With no commit left, the caller falls back as it says.
+3. **Check the one you name.** Before naming a commit, run `git show <its sha>:<file>` for that commit alone, by its sha (a loop over the walk, or a `<commit>^` read, doesn't count), and confirm the mistake is there. Never name a commit that fails this. A commit `git show` can't find (on a branch since deleted, say) is skipped. With no commit left, the caller falls back as it says.
 
 ## Escaped defects
 
