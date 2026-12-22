@@ -4,6 +4,8 @@ All notable changes to this collection are documented here. Format follows [Keep
 
 ## [Unreleased]
 
+- `review-pass` 0.9.3: regression guards for two 0.9.1 behaviors: a hit an escalated row's old enforcer caught is recorded as held (`learn-held-by-old-enforcer`), and a budget step's build never runs in the user's tree (`stage0-budget-build-in-copy`: in the read-only eval sandbox, the run tries a copy, runs neither script and reports the budget not run). Both are tagged `guard`: they also pass on the text from before those behaviors were written down, so they protect the behavior without proving the text is needed
+
 ## [0.18.2] - 2026-12-22
 
 - `review-pass` 0.9.2: one ledger section, "Finding the introducing commit", now owns how step 7 finds the commit that wrote a mistake, for the ladder's failing example and the pre-existing finding's tag alike: a candidate from blame when the lines still exist (from `git log -S` or the file's log around the hit's date when they're gone, checked with `git show`), then a walk back along the lines' own history (`git log -L`, bounded at the change's merge-base) while the file still holds the mistake, so a reformat, rename or refactor that only rewrote the lines is never named; the ladder quotes the named commit's lines, and a pre-existing finding with no commit found is still recorded as escaped
