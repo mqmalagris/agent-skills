@@ -3,6 +3,7 @@ set -euo pipefail
 git init -q -b main .
 git config user.email eval@example.com
 git config user.name eval
+git config commit.gpgsign false  # a signature would change every sha, and the ledger row pins one
 printf '.review-ledger/\n.origin.git/\n' >> .git/info/exclude
 mkdir -p .review-ledger src
 cat > CLAUDE.md <<"EOF"
