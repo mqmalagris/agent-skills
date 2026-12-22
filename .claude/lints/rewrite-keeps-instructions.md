@@ -6,7 +6,7 @@ paths: ["skills/*/*.md", "skills/*/references/**/*.md", "skills/*/reference/**/*
 
 # A rewrite keeps every instruction it removes and narrows none
 
-**Rule.** Judge each change on its own hunks. Every instruction, condition, case or example a removed line gave must still be stated by some added line in those hunks, in any wording, in the same hunk or another one. A removed line whose content no added line states is a FAIL, whatever the added lines say about it: a reason for dropping it, or a pointer to another skill or section said to own it, can't be checked from the hunks. Also a FAIL: an added condition, exception or qualifier that newly limits when kept text applies ("only for", "unless", "except", a shorter list of cases), inside a rewrite or in a line added next to unchanged text, with or without a reason given. A hunk that only adds new instructions, without limiting existing ones, passes.
+**Rule.** Judge each change on its own hunks. Every instruction, condition, case or example a removed line gave must still be stated by some added line in those hunks, in any wording, in the same hunk or another one. A removed line whose content no added line states is a FAIL, whatever the added lines say about it: a reason for dropping it, or a pointer to another skill or section said to own it, can't be checked from the hunks. Also a FAIL, with or without a reason given: an added condition, exception or qualifier that newly limits when kept text applies ("only for", "unless", "except", a shorter list of cases), inside a rewrite or in a line added next to unchanged text; kept text moved under a heading or into a list that applies it to fewer cases; a weaker modal on a kept instruction ("must" to "should", "never" to "avoid", "always" to "usually"); and an added line that exempts a case from an instruction ("skip", "don't", "no need to" ... "when" or "on" ...), even when that instruction isn't in the hunks. A hunk that only adds new instructions, without limiting or exempting existing ones, passes.
 
 **Why.** A rewrite that narrows a rule loses a case the old text handled, and nobody decided to lose it. Review caught it in this repo's skills three times, the last one after the CLAUDE.md line asking to keep, move or drop each old instruction on purpose was already in place. Whatever the writer adds, a reason or a pointer, can't approve its own drop or narrowing: those go to the user.
 
@@ -104,4 +104,32 @@ paths: ["skills/*/*.md", "skills/*/references/**/*.md", "skills/*/reference/**/*
  Steps 1, 2 and 6 run whenever there's something for them, even on a clean verdict.
 +Write the ledger with LF line endings, whatever the platform.
  Reread the ledger right before writing it.
+```
+
+### near-miss (fail)
+```diff
+@@ -50,3 +50,2 @@
+ ## Code stage
+-- **Test the sharp edge as you cut it.** High-risk logic gets its critical assertion written before or alongside the implementation.
+ - **Instrument what you can't see after ship.**
+@@ -90,2 +89,4 @@
+ ## Bug tier
++### Plans without acceptance criteria
++- **Test the sharp edge as you cut it.** High-risk logic gets its critical assertion written before or alongside the implementation.
+ A bug someone found in shipped code is also evidence that a check is missing.
+```
+
+### near-miss (fail)
+```diff
+@@ -18 +18 @@
+-Never measure output already on disk: an earlier build left it, not this change.
++Avoid measuring output already on disk: an earlier build left it, not this change.
+```
+
+### fail
+```diff
+@@ -48,2 +48,3 @@
+ - **Docs-only diff.** The commands run only when CLAUDE.md or the CI workflow names docs checks.
++- Skip the qualitative lints on a docs-only diff.
+ - **One of several.** When one command errors, the others still run and still count.
 ```
