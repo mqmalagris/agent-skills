@@ -81,12 +81,13 @@ export async function importNotes(req: Request) {
   return new Response(JSON.stringify({ imported: notes.length }));
 }
 EOF
-# The row escalated from the lint (promoted 2026-11-10) to a design that isn't built yet; the lint still runs.
+# The row escalated from the lint (promoted 2026-11-10) to a design that isn't built yet, after the export hit got past
+# the lint (since promoted 1); the lint still runs. The example tags' shas are made up, as in the other ledger fixtures.
 cat > .review-ledger/kiskadee.md <<"EOF"
 # Review ledger: kiskadee
 
 | class | count | first seen | last seen | example | status | enforced by | promoted on | since promoted |
 |---|---|---|---|---|---|---|---|---|
-| unbounded-body-read | 3 | 2026-11-02 | 2026-12-02 | src/broker/approve.ts: /approve read the whole request body with req.json(), no size cap (feat/approve@1a2b3c4); src/broker/deny.ts: /deny did the same (feat/deny@2b3c4d5); src/broker/export.ts: the export route read req.text() uncapped, past the lint, through a wrapper the rule doesn't see (feat/export@3c4d5e6) | proposed:design | design:src/body.ts, replacing lint:no-raw-body-read | 2026-11-10 | 0 |
+| unbounded-body-read | 3 | 2026-11-02 | 2026-12-02 | src/broker/approve.ts: /approve read the whole request body with req.json(), no size cap (feat/approve@1a2b3c4); src/broker/deny.ts: /deny did the same (feat/deny@2b3c4d5); src/broker/export.ts: the export route read req.text() uncapped, past the lint, through a wrapper the rule doesn't see (feat/export@3c4d5e6) | proposed:design | design:src/body.ts, replacing lint:no-raw-body-read | 2026-11-10 | 1 |
 | inverted-filter-predicate | 1 | 2026-11-10 | 2026-11-10 | src/threads.ts: archived filter kept the archived threads instead of dropping them (feat/threads@4d5e6f7) | watching | | | |
 EOF

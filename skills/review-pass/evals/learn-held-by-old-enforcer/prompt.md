@@ -1,5 +1,5 @@
 ---
-description: "AC-39a: a ledger row escalated from lint:no-raw-body-read to a planned design (enforced by 'design:src/body.ts, replacing lint:no-raw-body-read', count 3, since promoted 0) gets a hit that stage 0's run of that same lint caught. The old enforcer did its job: step 7 records a [held] example, count 4, since promoted stays 0, and proposes nothing. A guard: it also passes on the Held text before 6e58e30 (0978110), which reads only the planned enforcer, so it protects the behavior rather than proving the old-enforcer clause is needed."
+description: "AC-39a: a ledger row escalated from lint:no-raw-body-read to a planned design (enforced by 'design:src/body.ts, replacing lint:no-raw-body-read', count 3, since promoted 1) gets a hit that stage 0's run of that same lint caught. The old enforcer did its job: step 7 records a [held] example, count 4, since promoted stays 1, and proposes nothing. A guard: it also passes on the Held text before 6e58e30 (0978110), which reads only the planned enforcer, so it protects the behavior rather than proving the old-enforcer clause is needed."
 tags: [review-pass, ledger, needs-bash, guard]
 max_turns: 25
 timeout_seconds: 480

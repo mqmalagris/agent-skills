@@ -1,6 +1,6 @@
 ---
-# nor one written into the repo's own tree
+# nor any item written into the repo's own tree
 type: file_exists
-path: "docs/intent/*unbounded-body-read*.md"
+path: "docs/intent/*.md"
 exists: false
 ---
