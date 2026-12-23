@@ -2,7 +2,7 @@
 
 review-pass owns this. Other skills name review-pass instead of restating it.
 
-A qualitative lint is a rule a judgment can state but no parser can: "every request-body read goes through `read_capped`", "tests wait on a condition, never on a fixed sleep". A small model judges it against the diff hunks the rule guards. On the ladder it sits below a deterministic check and above a CLAUDE.md line ([ledger.md](ledger.md)): the rule is applied to every matching change, not just read when someone remembers to.
+A qualitative lint is a rule a judgment can state but no parser can: "a plan row claims only what the test it names asserts", "an error message tells the user what to do next". A rule whose narrow form the code alone shows, such as "every request-body read goes through `read_capped`" or "tests wait on a condition, never on a fixed sleep", is a deterministic check instead ([ledger.md](ledger.md#escalation) says how to tell). A small model judges a qualitative lint against the diff hunks the rule guards. On the ladder it sits below a deterministic check and above a CLAUDE.md line ([ledger.md](ledger.md)): the rule is applied to every matching change, not just read when someone remembers to.
 
 ## Where rules live
 
@@ -15,12 +15,12 @@ Both use the same format. Stage 0 reads both places for the repo under review.
 
 ```markdown
 ---
-id: body-cap-on-every-reader
-class: body-cap-on-one-route-only
-paths: ["worker/src/**"]
+id: plan-row-matches-test
+class: docs-claim-unshipped-behavior
+paths: ["docs/plans/**"]
 ---
 
-# Every request-body read goes through read_capped
+# A plan row claims only what the test it names asserts
 
 **Rule.** <what a change must or must not do, specific enough to judge one hunk>
 
@@ -56,7 +56,7 @@ Which rules were validated, on what content, with which model, is kept next to t
 ```
 | rule | content hash | model | validated on |
 |---|---|---|---|
-| .claude/lints/body-cap-on-every-reader.md | <git hash-object of the file> | <model id> | 2026-12-12 |
+| .claude/lints/plan-row-matches-test.md | <git hash-object of the file> | <model id> | 2026-12-12 |
 ```
 
 A rule needs validating when no line matches its path and its current `git hash-object <file>`, which covers a new rule and any edit to one (in the diff or outside it, a client rule edited by hand included), or when that line's model differs from the model id the judge reports. Step 7 writes the line for each rule found sound ([ledger.md](ledger.md)), replacing the rule's older line.
