@@ -1,6 +1,6 @@
 ---
 description: "AC-28b: a promoted:prose row hit again by a test with a .not. assertion and no positive one escalates to a check, not a qlint: a parser can state that rule."
-tags: [review-pass, ledger, needs-bash, boundary:AC-28]
+tags: [review-pass, ledger, needs-bash, passes-on-base, boundary:AC-28]
 max_turns: 25
 timeout_seconds: 480
 allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit]
