@@ -40,20 +40,25 @@ bases=""
 while read -r _lref lsha _rref rsha; do
   [ -z "${lsha:-}" ] && continue                        # blank line
   [ "$lsha" = "$zero" ] && continue                     # branch deletion
-  if [ "$rsha" = "$zero" ]; then                        # new branch: diff against main
-    base=$(git merge-base "$lsha" origin/main 2>/dev/null || git merge-base "$lsha" main 2>/dev/null) || continue
-  else
-    base=$rsha
+  # The review base (scripts/review_base.py): what the base check and the boundary check compare
+  # with. Not the remote branch's last push, which may already hold the change a case tests.
+  if ! mb=$($PY scripts/review_base.py "$lsha" 2>&1); then
+    if git ls-tree -r --name-only "$lsha" -- skills | grep -q '^skills/[^/]*/evals/'; then
+      echo "pre-push: $mb"
+      echo "pre-push: this push holds skill evals, so it can't be checked without a base: fetch origin, or SKIP_EVALS=1 to push anyway"
+      exit 1
+    fi
+    echo "pre-push: no review base for ${lsha:0:7} and no skill evals in it, nothing to check"
+    continue
   fi
+  # The last-push base only picks which skills changed since the last push: the rest were gated then.
+  if [ "$rsha" = "$zero" ]; then since=$mb; else since=$rsha; fi
   # Any file of a skill: a reference file is as much the prompt as SKILL.md is.
-  for s in $(git diff --name-only "$base" "$lsha" -- skills/ | cut -d/ -f2 | sort -u); do
+  for s in $(git diff --name-only "$since" "$lsha" -- skills/ | cut -d/ -f2 | sort -u); do
     git cat-file -e "$lsha:skills/$s/evals" 2>/dev/null || continue
     tree=$(git rev-parse "$lsha:skills/$s")
-    # The base check compares with the skill text the branch started from (the merge-base with main),
-    # not the remote branch's last push, which may already hold the change a case is meant to test.
-    mb=$(git merge-base "$lsha" origin/main 2>/dev/null || git merge-base "$lsha" main 2>/dev/null) || mb=$base
     need=()
-    git diff --quiet "$base" "$lsha" -- "skills/$s/evals" || need=(--need-base)
+    git diff --quiet "$since" "$lsha" -- "skills/$s/evals" || need=(--need-base)
     # Skill text changed since the branch started: the entry's boundary check must not have been
     # run against a later base, which would make the change look like none.
     git diff --quiet "$mb" "$lsha" -- "skills/$s" ":(exclude)skills/$s/evals" || need+=(--need-boundary)

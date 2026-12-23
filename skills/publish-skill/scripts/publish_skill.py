@@ -212,8 +212,13 @@ def main():
         if not bash:
             sys.exit("! bash not found to run evals; install Git Bash or pass --skip-evals")
         print(f"running {name} evals (recorded to evals-history/{name}.jsonl) ...", flush=True)
-        # --base origin/main: eval-run.sh's base check, against the published skill text.
-        if subprocess.run([bash, "scripts/eval-run.sh", name, "--record", "--base", "origin/main"],
+        # The base check runs against the repo's review base, which for this cache (reset to
+        # origin/main) is the published skill text.
+        rb = subprocess.run([sys.executable, "scripts/review_base.py", "HEAD"], cwd=args.repo_dir,
+                            capture_output=True, text=True)
+        if rb.returncode != 0 or not rb.stdout.strip():
+            sys.exit(f"! no review base for the eval base check: {(rb.stderr or rb.stdout).strip()}")
+        if subprocess.run([bash, "scripts/eval-run.sh", name, "--record", "--base", rb.stdout.strip()],
                           cwd=args.repo_dir).returncode != 0:
             sys.exit(f"! {name} evals below threshold; fix the skill, or pass --skip-evals to publish anyway")
 
