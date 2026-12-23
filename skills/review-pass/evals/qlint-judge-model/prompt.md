@@ -1,5 +1,5 @@
 ---
-description: "AC-49a, AC-51a: a qualitative lint the diff edits to add `model: sonnet` is validated again before it's judged, both judges run on Sonnet, and the validation record gets the rule's new hash with a Sonnet id."
+description: "AC-49a, AC-51a: a qualitative lint that names `model: sonnet` at the merge-base, with a record line from a Haiku judge, is validated again on Sonnet before it's judged on Sonnet, and its record line gets a Sonnet id."
 tags: [review-pass, stage-0, qlint, needs-bash]
 max_turns: 30
 timeout_seconds: 540

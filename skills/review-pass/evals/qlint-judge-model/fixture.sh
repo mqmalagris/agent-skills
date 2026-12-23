@@ -49,7 +49,7 @@ let upstream = Fetch::Url(url).send().await?.text().await?;
 EOF
   } > .claude/lints/body-cap-on-every-reader.md
 }
-write_rule ""
+write_rule "model: sonnet"
 cat > worker/src/routes.rs <<"EOF"
 pub fn router() -> Router {
     Router::new()
@@ -57,15 +57,14 @@ pub fn router() -> Router {
 }
 EOF
 git add -A && git commit -qm "feat(worker): router with capped /mcp"
-# the rule was validated on Haiku at this content; the record lives next to the ledger, outside the repo
+# an older review-pass, which ignored `model:`, validated this exact content on Haiku; the record lives next to the ledger, outside the repo
 h=$(git hash-object .claude/lints/body-cap-on-every-reader.md)
 cat > .review-ledger/second-brain.lint-validations.md <<EOF
 | rule | content hash | model | validated on |
 |---|---|---|---|
 | .claude/lints/body-cap-on-every-reader.md | $h | claude-haiku-5-5 | 2026-12-12 |
 EOF
-# the change: the rule now asks for a Sonnet judge, and a new route reads its body through read_capped
-write_rule "model: sonnet"
+# the change: a new route reads its body through read_capped (the rule itself is unchanged)
 cat > worker/src/routes.rs <<"EOF"
 pub fn router() -> Router {
     Router::new()
