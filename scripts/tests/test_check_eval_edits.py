@@ -32,7 +32,8 @@ class CheckEvalEdits(unittest.TestCase):
         git(self.repo, "config", "user.name", "t")
         git(self.repo, "config", "commit.gpgsign", "false")
         (Path(self.repo) / "scripts").mkdir()
-        shutil.copy(SCRIPTS / "check_eval_edits.py", Path(self.repo) / "scripts")
+        for f in ("check_eval_edits.py", "review_base.py"):
+            shutil.copy(SCRIPTS / f, Path(self.repo) / "scripts")
         write(self.repo, "skills/demo/SKILL.md", "# demo\n")
         write(self.repo, "skills/demo/evals/old-case/prompt.md", "---\ntags: [demo]\n---\nDo the thing.\n")
         write(self.repo, "skills/demo/evals/old-case/graders/g.md", "---\ntype: llm\n---\nPASS if X.\n")

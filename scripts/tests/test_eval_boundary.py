@@ -386,7 +386,7 @@ class BoundaryShell(unittest.TestCase):
         self.log = self.bin / "log"
         self.log.write_text("")
         (Path(self.repo) / "scripts" / "hooks").mkdir(parents=True)
-        for f in ("eval-run.sh", "eval_history.py"):
+        for f in ("eval-run.sh", "eval_history.py", "review_base.py"):
             shutil.copy(SCRIPTS / f, Path(self.repo) / "scripts")
         shutil.copy(SCRIPTS / "hooks" / "pre-push", Path(self.repo) / "scripts" / "hooks")
         write(self.repo, ".gitignore", "skills/*/evals/results/\n")
