@@ -12,6 +12,10 @@
 #               A case that passes there may not test the change: it must carry
 #               the `passes-on-base` tag in its prompt.md `tags:`, or the run
 #               fails. The record says which cases passed on the base.
+#               It is also the base for the boundary check: when the skill text
+#               (skills/<skill>/ outside evals/) changed since REF, or with no
+#               --base, each case tagged `boundary:AC-n` runs max(N, 3) times and
+#               every run must score >= 0.8 (eval_history.py owns that rule).
 #   --base-only with --base: run only the base check and print where its result
 #               went, for `eval_history.py record --base-result` when the suite
 #               itself was run another way (in chunks, say).
@@ -89,7 +93,26 @@ if [ "$base_only" = 1 ]; then
   record=0
 fi
 
+# Boundary cases (tagged `boundary:AC-n`) run at least 3 times when the skill text changed since
+# $base, or with no --base; every one of those runs must pass (eval_history.py boundary-check).
+bruns=$runs
+[ "$bruns" -lt 3 ] && bruns=3
+bnames=" "
+if [ "$base_only" = 0 ]; then
+  [ -z "$base" ] || git rev-parse --verify --quiet "$base^{commit}" >/dev/null ||
+    { echo "eval-run: --base $base is not a commit" >&2; exit 2; }
+  bnd_out=$($PY scripts/eval_history.py boundary-cases --skill "$skill" ${base:+--base "$base"}) ||
+    { echo "eval-run: couldn't list the boundary cases" >&2; exit 2; }
+  bnames=" $(echo $bnd_out) "
+fi
+plain=()
+boundary=()
+for p in ${cases[@]+"${cases[@]}"}; do
+  case "$bnames" in *" $(basename "$(dirname "$p")") "*) boundary+=("$p") ;; *) plain+=("$p") ;; esac
+done
+
 echo "eval-run: $skill  ${#cases[@]} case(s) x ${runs} run(s)  ablation=$ablation  tree=${tree:0:7}"
+[ "${#boundary[@]}" -gt 0 ] && echo "eval-run: ${#boundary[@]} boundary case(s) x ${bruns} run(s): the skill text changed"
 
 run_case() {
   local p=$1 runs=$2 ablation=$3 sandbox=$4 out=$5
@@ -109,16 +132,27 @@ run_case() {
 export -f run_case
 
 status=0
-if [ "${#cases[@]}" -gt 0 ]; then
-  printf '%s\n' "${cases[@]}" |
+if [ "${#plain[@]}" -gt 0 ]; then
+  printf '%s\n' "${plain[@]}" |
     xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$runs" "$ablation" "$sandbox" "$out" || status=1
+fi
+if [ "${#boundary[@]}" -gt 0 ]; then
+  printf '%s\n' "${boundary[@]}" |
+    xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$bruns" "$ablation" "$sandbox" "$out" || status=1
 fi
 for c in ${skipped[@]+"${skipped[@]}"}; do
   echo "  skip  $c   (needs-bash: no OS sandbox on native Windows; run under WSL2/Linux)"
 done
+if [ "$base_only" = 0 ]; then
+  shopt -s nullglob
+  results=("$out"/*.json)
+  shopt -u nullglob
+  $PY scripts/eval_history.py boundary-check --skill "$skill" ${base:+--base "$base"} \
+    ${results[@]+"${results[@]}"} || status=1
+fi
 
 # The base check: each added or changed case, once, against the skill text at $base.
-base_args=()
+base_args=(${base:+--base "$base"})
 if [ -n "$base" ]; then
   git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "eval-run: --base $base is not a commit" >&2; exit 2; }
   bdir="$out/base"

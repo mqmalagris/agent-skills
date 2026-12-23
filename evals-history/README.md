@@ -12,7 +12,11 @@ py -3 scripts/eval_history.py trend grill-me     # one skill
 - **`/publish-skill`** records one automatically before it commits: it runs the skill's suite on your Claude login and commits the line with the skill change. A suite below 0.8 aborts the publish (`--skip-evals` to override).
 - **By hand:** `bash scripts/eval-run.sh <skill> --record [--runs 3] [--baseline] [--base <ref>]`, then commit the file with the change it measured. A suite run another way (in chunks, say) gets its base check from `eval-run.sh <skill> --base <ref> --base-only`, whose result goes to `eval_history.py record --base <ref> --base-result <file>`.
 
-The pre-push hook reads these files too: a skill whose pushed content (the `tree` hash) already has a passing line is not re-run. When the push adds or changes eval cases, the line must also have run the base check (`eval-run.sh --base`) against a base that reaches back to the commit the branch started from; `eval_history.py covered` decides.
+The pre-push hook reads these files too: a skill whose pushed content (the `tree` hash) already has a passing line is not re-run. When the push adds or changes eval cases, the line must also have run the base check (`eval-run.sh --base`) against a base that reaches back to the commit the branch started from. When it changes the skill text (any file of the skill outside `evals/`), the line's boundary check must have compared that text with such a base, or treated it as changed. `eval_history.py covered` decides both.
+
+## Boundary cases
+
+A case tagged `boundary:AC-<n>` sits on one side of a rule that other cases pin from the other side (the rule's examples and counter-examples). One lucky run can carry a rule that reads both ways, so when the skill text changed since `--base`, or with no `--base`, `eval-run.sh` runs each boundary case at least 3 times and the line passes only if every one of those runs scores 0.8 or more. Rechecks merged into one line add runs; they never replace a failed one. `eval_history.py` owns the rule, and `validate_repo.py` rejects a `boundary` tag with no AC id. Tag a set when one of its cases has misjudged in a past record.
 
 ## Reading a line
 
@@ -21,6 +25,8 @@ The pre-push hook reads these files too: a skill whose pushed content (the `tree
 | `tree` | git tree hash of `skills/<name>/` as committed, so a line maps to exact content |
 | `runs`, `ablation` | runs per case; `with-without` means a no-skill baseline arm ran too |
 | `cases.<name>.with` / `.without` | mean score per case with and without the skill |
+| `cases.<name>.runs`, `.failed_runs` | how many runs the case had in this line, and how many scored below 0.8 or errored |
+| `boundary` | the boundary check: its `base`, whether the skill text counted as changed (`text_changed`), each boundary case's AC id, and the cases `short` of 3 runs or with a `failed` run |
 | `mean_delta` | what the skill adds over the bare model (only with a baseline) |
 | `skipped` | `needs-bash` cases that could not run on that machine (native Windows) |
 | `base`, `base_checked`, `passes_on_base` | with `--base`: the commit the added or changed cases also ran against, and which of them pass there (each carries the `passes-on-base` tag) |
