@@ -165,8 +165,10 @@ def has_base_tag(prompt):
 
 
 def failed_run(run):
-    """A run that scored below the threshold, or errored (an errored run proves nothing either way)."""
-    return bool(run.get("error")) or run["score"] < THRESHOLD
+    """A run the agent finished that scored below the threshold. An errored run (the runner's own
+    `error` field: the agent never ran) proves nothing either way: it is counted under `errors`, and
+    the boundary check treats it as not run, as base-check does."""
+    return not run.get("error") and run["score"] < THRESHOLD
 
 
 def boundary_tag(prompt):
@@ -199,21 +201,23 @@ def skill_text_changed(skill, base):
 
 def boundary_check(skill, base, cases):
     """When the skill text changed since the base, each boundary case needs BOUNDARY_RUNS or more runs
-    and not one failed run. The record's `boundary` block; `ok` is ANDed into `passed`."""
+    that didn't error, and not one failed run. The record's `boundary` block; `ok` is ANDed into `passed`."""
     tagged = skill_boundary_cases(skill)
     sha = git("rev-parse", "--verify", "--quiet", base + "^{commit}").strip() if base else None
     changed = skill_text_changed(skill, base)
     short, failed = [], []
     if changed:
         for c, ac in tagged.items():
-            runs = cases.get(c, {}).get("runs", 0)
-            bad = cases.get(c, {}).get("failed_runs", 0)
+            got = cases.get(c, {})
+            clean = got.get("runs", 0) - got.get("errors", 0)
+            bad = got.get("failed_runs", 0)
             if bad:
                 failed.append(c)
-                print(f"  boundary  {c} ({ac}): {bad} of {runs} run(s) failed; every run must score >= {THRESHOLD}")
-            elif runs < BOUNDARY_RUNS:
+                print(f"  boundary  {c} ({ac}): {bad} of {clean} run(s) failed; every run must score >= {THRESHOLD}")
+            elif clean < BOUNDARY_RUNS:
                 short.append(c)
-                print(f"  boundary  {c} ({ac}): {runs} run(s); needs {BOUNDARY_RUNS} runs when the skill text changed")
+                print(f"  boundary  {c} ({ac}): {clean} clean run(s); needs {BOUNDARY_RUNS} runs when the skill "
+                      "text changed (an errored run counts as not run)")
     ok = not short and not failed
     if not ok:
         print(f"boundary check: {len(failed) + len(short)} boundary case(s) short of {BOUNDARY_RUNS} passing runs "

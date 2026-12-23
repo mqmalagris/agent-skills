@@ -161,14 +161,29 @@ class EvalRepeatBoundaryCases(unittest.TestCase):
 
     # Edge cases from plan 0018.
 
-    def test_errored_run_counts_as_failed(self):
-        self.change_rule_text()
-        f = self.results / "edge.json"
+    def errored_edge(self, name="edge.json"):
+        f = self.results / name
         f.write_text(json.dumps({"claudeVersion": "t", "startedAt": "2026-12-23T00:00:00Z", "cases": [
-            {"name": "edge", "arms": {"with": [{"score": 1.0}, {"score": 1.0}, {"score": 1.0, "error": "exit 1: 529"}]}}]}))
-        _, line = self.record([str(f)] + self.results_for(other=[1.0]))
+            {"name": "edge", "arms": {"with": [{"score": 1.0}, {"score": 1.0}, {"score": 0.0, "error": "exit 1: 529"}]}}]}))
+        return str(f)
+
+    def test_errored_run_is_not_run(self):
+        """An errored run (the runner's error field: the agent never ran) neither counts toward the 3 nor fails."""
+        self.change_rule_text()
+        r, line = self.record([self.errored_edge()] + self.results_for(other=[1.0]))
         self.assertFalse(line["passed"])
-        self.assertEqual(line["boundary"]["failed"], ["edge"])
+        self.assertEqual(line["boundary"]["short"], ["edge"])
+        self.assertEqual(line["boundary"]["failed"], [])
+        self.assertIn("2 clean run(s)", r.stdout)
+
+    def test_recheck_after_errored_run_passes(self):
+        self.change_rule_text()
+        # The errored run's 0 still counts in the case's mean, as for every case, so the recheck
+        # brings enough clean runs to keep that mean at 0.8 or more (5 of 6).
+        _, line = self.record([self.errored_edge()] + self.results_for(edge=[1.0, 1.0, 1.0], other=[1.0]))
+        self.assertEqual(line["cases"]["edge"]["runs"], 6)
+        self.assertEqual(line["cases"]["edge"]["errors"], 1)
+        self.assertTrue(line["passed"])
 
     def test_skipped_boundary_case_is_short(self):
         self.change_rule_text()

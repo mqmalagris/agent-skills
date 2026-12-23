@@ -16,7 +16,7 @@ The pre-push hook reads these files too: a skill whose pushed content (the `tree
 
 ## Boundary cases
 
-A case tagged `boundary:AC-<n>` sits on one side of a rule that other cases pin from the other side (the rule's examples and counter-examples). One lucky run can carry a rule that reads both ways, so when the skill text changed since `--base`, or with no `--base`, `eval-run.sh` runs each boundary case at least 3 times and the line passes only if every one of those runs scores 0.8 or more. Rechecks merged into one line add runs; they never replace a failed one. `eval_history.py` owns the rule, and `validate_repo.py` rejects a `boundary` tag with no AC id. Tag a set when one of its cases has misjudged in a past record.
+A case tagged `boundary:AC-<n>` sits on one side of a rule that other cases pin from the other side (the rule's examples and counter-examples). One lucky run can carry a rule that reads both ways, so when the skill text changed since `--base`, or with no `--base`, `eval-run.sh` runs each boundary case at least 3 times and the line passes only if every one of those runs scores 0.8 or more. Rechecks merged into one line add runs; they never replace a failed one. A run that errored (the runner's own failure, so the agent never ran) counts as not run: it doesn't fail the case, and it doesn't count toward the 3. `eval_history.py` owns the rule, and `validate_repo.py` rejects a `boundary` tag with no AC id. Tag a set when one of its cases has misjudged in a past record.
 
 ## Reading a line
 
@@ -25,7 +25,7 @@ A case tagged `boundary:AC-<n>` sits on one side of a rule that other cases pin 
 | `tree` | git tree hash of `skills/<name>/` as committed, so a line maps to exact content |
 | `runs`, `ablation` | runs per case; `with-without` means a no-skill baseline arm ran too |
 | `cases.<name>.with` / `.without` | mean score per case with and without the skill |
-| `cases.<name>.runs`, `.failed_runs` | how many runs the case had in this line, and how many scored below 0.8 or errored |
+| `cases.<name>.runs`, `.failed_runs`, `.errors` | how many runs the case had in this line, how many the agent finished below 0.8, and how many errored (the runner failed, so the agent never ran) |
 | `boundary` | the boundary check: its `base`, whether the skill text counted as changed (`text_changed`), each boundary case's AC id, and the cases `short` of 3 runs or with a `failed` run |
 | `mean_delta` | what the skill adds over the bare model (only with a baseline) |
 | `skipped` | `needs-bash` cases that could not run on that machine (native Windows) |
