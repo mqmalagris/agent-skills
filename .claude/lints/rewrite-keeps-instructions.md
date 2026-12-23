@@ -133,3 +133,19 @@ paths: ["skills/*/*.md", "skills/*/references/**/*.md", "skills/*/reference/**/*
 +- Skip the qualitative lints on a docs-only diff.
  - **One of several.** When one command errors, the others still run and still count.
 ```
+
+### fail: a list split across its cases
+```diff
+@@ -89 +89,2 @@
+-- the limits and ignore lists a budget, size or audit step reads (a budget script's limits, `.size-limit.json`, `.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`),
++| budget or size | a script or tool that fails over a limit (a startup-CPU or bundle-size budget script, size-limit) | its limits (a budget script's limits, `.size-limit.json`) |
++| audit | a dependency audit (`cargo audit`, `npm audit`, `pip-audit`) | its ignore lists (`.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`) |
+```
+
+### near-miss (pass)
+```diff
+@@ -89 +89,2 @@
+-- the limits and ignore lists a budget, size or audit step reads (a budget script's limits, `.size-limit.json`, `.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`),
++| budget or size | a script or tool that fails over a limit (a startup-CPU or bundle-size budget script, size-limit) | the limits and ignore lists it reads (a budget script's limits, `.size-limit.json`, `.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`) |
++| audit | a dependency audit (`cargo audit`, `npm audit`, `pip-audit`) | the limits and ignore lists it reads (a budget script's limits, `.size-limit.json`, `.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`) |
+```
