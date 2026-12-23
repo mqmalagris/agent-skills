@@ -103,7 +103,7 @@ if [ "$base_only" = 0 ]; then
     { echo "eval-run: --base $base is not a commit" >&2; exit 2; }
   bnd_out=$($PY scripts/eval_history.py boundary-cases --skill "$skill" ${base:+--base "$base"}) ||
     { echo "eval-run: couldn't list the boundary cases" >&2; exit 2; }
-  bnames=" $(echo $bnd_out) "
+  bnames=" $(echo ${bnd_out//$'\r'/}) "   # Windows python ends its lines with \r\n
 fi
 plain=()
 boundary=()

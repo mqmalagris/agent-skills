@@ -177,13 +177,51 @@ class EvalRepeatBoundaryCases(unittest.TestCase):
         self.assertIn("2 clean run(s)", r.stdout)
 
     def test_recheck_after_errored_run_passes(self):
+        """1, 1, error, then one clean recheck: 3 clean runs, all passing. The errored run's score
+        stays out of the mean too, so the line passes."""
         self.change_rule_text()
-        # The errored run's 0 still counts in the case's mean, as for every case, so the recheck
-        # brings enough clean runs to keep that mean at 0.8 or more (5 of 6).
-        _, line = self.record([self.errored_edge()] + self.results_for(edge=[1.0, 1.0, 1.0], other=[1.0]))
-        self.assertEqual(line["cases"]["edge"]["runs"], 6)
+        _, line = self.record([self.errored_edge()] + self.results_for(edge=[1.0], other=[1.0]))
+        self.assertEqual(line["cases"]["edge"]["runs"], 4)
         self.assertEqual(line["cases"]["edge"]["errors"], 1)
+        self.assertEqual(line["cases"]["edge"]["with"], 1.0)
         self.assertTrue(line["passed"])
+
+    def test_case_whose_runs_all_errored_fails_as_not_run(self):
+        f = self.results / "other.json"
+        f.write_text(json.dumps(result("other", [0.0, 0.0], error="exit 1: 529")))
+        _, line = self.record([str(f)] + self.results_for(edge=[1.0, 1.0, 1.0]))
+        self.assertIsNone(line["cases"]["other"]["with"])
+        self.assertFalse(line["passed"])
+
+    def test_record_from_a_subdirectory_still_sees_changed_text(self):
+        self.change_rule_text()
+        args = [sys.executable, "eval_history.py", "record", "--skill", "demo", "--tree", "abc123", "--runs", "1",
+                "--ablation", "none", "--out", str(self.hist), "--base", self.base] + \
+            self.results_for(edge=[1.0], other=[1.0])
+        r = subprocess.run(args, cwd=Path(self.repo) / "scripts", capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        line = json.loads(self.hist.read_text().splitlines()[-1])
+        self.assertTrue(line["boundary"]["text_changed"])
+        self.assertFalse(line["passed"])
+
+    def test_run_at_exactly_the_threshold_passes(self):
+        self.change_rule_text()
+        _, line = self.record(self.results_for(edge=[0.8, 0.8, 0.8], other=[1.0]))
+        self.assertEqual(line["cases"]["edge"]["failed_runs"], 0)
+        self.assertTrue(line["passed"])
+
+    def test_two_boundary_cases_are_judged_alone(self):
+        write(self.repo, "skills/demo/evals/edge2/prompt.md", "---\ntags: [demo, boundary:AC-28]\n---\nEdge 2.\n")
+        self.change_rule_text()
+        _, line = self.record(self.results_for(edge=[1.0, 1.0, 1.0], edge2=[1.0, 0.0, 1.0], other=[1.0]))
+        self.assertEqual(line["boundary"]["failed"], ["edge2"])
+        self.assertFalse(line["passed"])
+
+    def test_plugin_json_only_change_counts_as_changed_text(self):
+        write(self.repo, "skills/demo/.claude-plugin/plugin.json", '{"name": "demo", "version": "1.0.1"}\n')
+        git(self.repo, "commit", "-qam", "bump")
+        r = self.py("boundary-cases", "--skill", "demo", "--base", self.base)
+        self.assertEqual(r.stdout.split(), ["edge"])
 
     def test_skipped_boundary_case_is_short(self):
         self.change_rule_text()
@@ -296,6 +334,28 @@ class BoundaryTagFormat(unittest.TestCase):
 
     def test_ac_47a_near_miss_lowercase_id_rejected(self):
         self.assertEqual(len(self.problems_for("demo, boundary:ac-28")), 1)
+
+    def test_ac_47a_near_miss_no_number_rejected(self):
+        self.assertEqual(len(self.problems_for("demo, boundary:AC-")), 1)
+
+    def test_ac_47a_near_miss_trailing_text_rejected(self):
+        self.assertEqual(len(self.problems_for("demo, boundary:AC-28x")), 1)
+
+    def test_ac_47a_validate_repo_run_fails_on_a_bare_tag(self):
+        repo = self.dir / "repo"
+        (repo / "scripts").mkdir(parents=True)
+        shutil.copy(SCRIPTS / "validate_repo.py", repo / "scripts")
+        write(repo, "skills/demo/SKILL.md", "---\nname: demo\ndescription: d\n---\n# demo\n")
+        write(repo, "skills/demo/.claude-plugin/plugin.json", '{"name": "demo", "version": "1.0.0"}\n')
+        write(repo, ".claude-plugin/marketplace.json", json.dumps({"metadata": {"version": "1.0.0"}, "plugins": [
+            {"name": "demo", "source": "./skills/demo", "version": "1.0.0"}]}))
+        write(repo, "skills/demo/evals/c/prompt.md", "---\ntags: [demo, boundary]\n---\nC.\n")
+        r = subprocess.run([sys.executable, "scripts/validate_repo.py"], cwd=repo, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("evals/c tag 'boundary'", r.stdout)
+        write(repo, "skills/demo/evals/c/prompt.md", "---\ntags: [demo, boundary:AC-1]\n---\nC.\n")
+        r = subprocess.run([sys.executable, "scripts/validate_repo.py"], cwd=repo, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
 
 
 FAKE_CLAUDE = r'''#!/usr/bin/env python3
@@ -414,6 +474,26 @@ class BoundaryShell(unittest.TestCase):
         r = self.pre_push(line)
         self.assertNotIn("already has a passing recorded eval", r.stdout)
         self.assertEqual(self.ran(), ["edge 3", "other 1"])
+
+    def test_ac_48b_pre_push_accepts_boundary_base_at_merge_base(self):
+        write(self.repo, "skills/demo/references/rule.md", "Reworded.\n")
+        git(self.repo, "commit", "-qam", "reword")
+        line = json.dumps({"tree": self.tree(), "passed": True,
+                           "boundary": {"base": self.base, "text_changed": False, "ok": True}}) + "\n"
+        r = self.pre_push(line)
+        self.assertIn("already has a passing recorded eval", r.stdout, r.stderr)
+        self.assertEqual(self.ran(), [])
+
+    def test_eval_run_strips_crlf_from_windows_python_output(self):
+        """Windows python ends each output line with \\r\\n; boundary cases must still match."""
+        real = shutil.which("python3")
+        wrapper = self.bin / "python3"
+        wrapper.write_text(f"#!/usr/bin/env bash\nset -o pipefail\n{real} \"$@\" | sed 's/$/\\r/'\n")
+        wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+        write(self.repo, "skills/demo/references/rule.md", "Reworded.\n")
+        git(self.repo, "commit", "-qam", "reword")
+        r = self.eval_run("--base", self.base)
+        self.assertEqual(self.ran(), ["edge 3", "other 1"], r.stdout + r.stderr)
 
     def test_ac_48d_evals_only_push_does_not_ask_for_boundary_check(self):
         write(self.repo, "skills/demo/evals/other/prompt.md", "---\ntags: [demo]\n---\nOther, reworded.\n")

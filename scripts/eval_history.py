@@ -56,10 +56,14 @@ def collect(results):
         sys.exit("eval_history: no case results found; nothing recorded")
     cases = {}
     for name, (w, o) in arms.items():
+        # An errored run (the runner failed, the agent never ran) is not run: its score stays out of
+        # the means. A case whose every run errored has no mean, and record fails it as not run.
         errs = sum(1 for x in w if x.get("error"))
+        cw = [x["score"] for x in w if not x.get("error")]
+        co = [x["score"] for x in o if not x.get("error")]
         cases[name] = {
-            "with": round(mean([x["score"] for x in w]), 3) if w else None,
-            "without": round(mean([x["score"] for x in o]), 3) if o else None,
+            "with": round(mean(cw), 3) if cw else None,
+            "without": round(mean(co), 3) if co else None,
             "runs": len(w),
             "failed_runs": sum(1 for x in w if failed_run(x)),
             **({"errors": errs} if errs else {}),
@@ -87,7 +91,7 @@ def record(a):
         "skipped": sorted(a.skipped.split()) if a.skipped else [],
         "mean_with": round(mean(withs), 3) if withs else None,
         "mean_delta": round(mean(deltas), 3) if deltas else None,
-        "passed": all(w >= THRESHOLD for w in withs),
+        "passed": all(w >= THRESHOLD for w in withs) and all(c["with"] is not None for c in cases.values()),
     }
     if a.base_result:
         b = json.loads(Path(a.base_result).read_text(encoding="utf-8"))
@@ -125,8 +129,10 @@ def trend(a):
 
 
 def git(*args, check=True):
+    # From the repo root: a `skills/<s>` pathspec is read against the current directory, and a run
+    # from scripts/ would otherwise see no change at all.
     r = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace", cwd=ROOT)
     if check and r.returncode != 0:
         print(f"eval_history: git {' '.join(args)}: {r.stderr.strip()}", file=sys.stderr)
         sys.exit(2)
@@ -192,7 +198,7 @@ def skill_text_changed(skill, base):
     unstaged or untracked), when the skill didn't exist there, or when there is no base to compare with."""
     if not base:
         return True
-    if subprocess.run(["git", "cat-file", "-e", f"{base}:skills/{skill}"], capture_output=True).returncode:
+    if subprocess.run(["git", "cat-file", "-e", f"{base}:skills/{skill}"], capture_output=True, cwd=ROOT).returncode:
         return True
     spec = ["--", f"skills/{skill}", f":(exclude)skills/{skill}/evals"]
     return bool(git("diff", "--name-only", base, *spec).strip()
@@ -274,7 +280,7 @@ def base_check(a):
 def reaches_back(base, push_base):
     """True when base is push_base or one of its ancestors."""
     return bool(base) and subprocess.run(["git", "merge-base", "--is-ancestor", base, push_base],
-                                         capture_output=True).returncode == 0
+                                         capture_output=True, cwd=ROOT).returncode == 0
 
 
 def covered(a):
