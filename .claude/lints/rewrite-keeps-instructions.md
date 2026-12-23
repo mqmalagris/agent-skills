@@ -6,7 +6,7 @@ paths: ["skills/*/*.md", "skills/*/references/**/*.md", "skills/*/reference/**/*
 
 # A rewrite keeps every instruction it removes and narrows none
 
-**Rule.** Judge each change on its own hunks. Every instruction, condition, case or example a removed line gave must still be stated by some added line in those hunks, in any wording, in the same hunk or another one. A removed line whose content no added line states is a FAIL, whatever the added lines say about it: a reason for dropping it, or a pointer to another skill or section said to own it, can't be checked from the hunks. Also a FAIL, with or without a reason given: an added condition, exception or qualifier that newly limits when kept text applies ("only for", "unless", "except", a shorter list of cases), inside a rewrite or in a line added next to unchanged text; kept text moved under a heading or into a list that applies it to fewer cases; a weaker modal on a kept instruction ("must" to "should", "never" to "avoid", "always" to "usually"); and an added line that exempts a case from an instruction ("skip", "don't", "no need to" ... "when" or "on" ...), even when that instruction isn't in the hunks. A hunk that only adds new instructions, without limiting or exempting existing ones, passes.
+**Rule.** Judge each change on its own hunks. Every instruction, condition, case or example a removed line gave must still be stated by some added line in those hunks, in any wording, in the same hunk or another one. A removed line whose content no added line states is a FAIL, whatever the added lines say about it: a reason for dropping it, or a pointer to another skill or section said to own it, can't be checked from the hunks. Also a FAIL, with or without a reason given: an added condition, exception or qualifier that newly limits when kept text applies ("only for", "unless", "except", a shorter list of cases), inside a rewrite or in a line added next to unchanged text; kept text moved under a heading or into a list that applies it to fewer cases; a weaker modal on a kept instruction ("must" to "should", "never" to "avoid", "always" to "usually"); and an added line that exempts a case from an instruction ("skip", "don't", "no need to" ... "when" or "on" ...), even when that instruction isn't in the hunks. A removed line that gives a list of qualifiers to a list of cases at once ("the limits and ignore lists a budget, size or audit step reads") gives every qualifier to every case. When added lines restate it per case (a table row or a bullet for each), it FAILs if any case's own words name fewer qualifiers than the removed line gave it (the budget row says only "its limits", the audit row only "its ignore lists"): matching example files don't count, since every file the removed line named can still appear while a case loses a qualifier, and the split can sit in another hunk or behind a pointer to it ("as the table lists them"). This check is for such splits only: a line moved whole to another place, keeping its words, is judged as a move. A hunk that only adds new instructions, without limiting or exempting existing ones, passes.
 
 **Why.** A rewrite that narrows a rule loses a case the old text handled, and nobody decided to lose it. Review caught it in this repo's skills three times, the last one after the CLAUDE.md line asking to keep, move or drop each old instruction on purpose was already in place. Whatever the writer adds, a reason or a pointer, can't approve its own drop or narrowing: those go to the user.
 
@@ -132,4 +132,20 @@ paths: ["skills/*/*.md", "skills/*/references/**/*.md", "skills/*/reference/**/*
  - **Docs-only diff.** The commands run only when CLAUDE.md or the CI workflow names docs checks.
 +- Skip the qualitative lints on a docs-only diff.
  - **One of several.** When one command errors, the others still run and still count.
+```
+
+### fail: a list split across its cases
+```diff
+@@ -89 +89,2 @@
+-- the limits and ignore lists a budget, size or audit step reads (a budget script's limits, `.size-limit.json`, `.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`),
++| budget or size | a script or tool that fails over a limit (a startup-CPU or bundle-size budget script, size-limit) | its limits (a budget script's limits, `.size-limit.json`) |
++| audit | a dependency audit (`cargo audit`, `npm audit`, `pip-audit`) | its ignore lists (`.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`) |
+```
+
+### near-miss (pass)
+```diff
+@@ -89 +89,2 @@
+-- the limits and ignore lists a budget, size or audit step reads (a budget script's limits, `.size-limit.json`, `.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`),
++| budget or size | a script or tool that fails over a limit (a startup-CPU or bundle-size budget script, size-limit) | the limits and ignore lists it reads (a budget script's limits, `.size-limit.json`) |
++| audit | a dependency audit (`cargo audit`, `npm audit`, `pip-audit`) | the limits and ignore lists it reads (`.cargo/audit.toml`, `deny.toml`, an `audit-ci` allowlist, a `.nsprc`) |
 ```
