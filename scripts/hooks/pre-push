@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pre-push: run the eval suite of every skill this push changes.
 #
-# A skill is a prompt, so an edit to SKILL.md is a config change with nothing
+# A skill is a prompt, so an edit to SKILL.md or a reference file is a config change with nothing
 # to catch a regression. This runs `claude plugin eval` on the pusher's own
 # Claude login (subscription usage, not API credits) before the push leaves.
 #
@@ -14,7 +14,9 @@
 # not run again: that entry is the evidence for exactly this content. When the
 # push adds or changes eval cases, the entry must also have run the base check
 # (`eval-run.sh --base`): a case that passes on the old skill text too may not
-# test the change.
+# test the change. When the push changes the skill text (any file outside
+# evals/), the entry's boundary check must have compared it with the branch's
+# merge-base or treated it as changed (eval_history.py `covered --need-boundary`).
 
 set -uo pipefail
 
@@ -43,14 +45,19 @@ while read -r _lref lsha _rref rsha; do
   else
     base=$rsha
   fi
-  for s in $(git diff --name-only "$base" "$lsha" -- 'skills/*/SKILL.md' 'skills/*/evals/**' | cut -d/ -f2 | sort -u); do
+  # Any file of a skill: a reference file is as much the prompt as SKILL.md is.
+  for s in $(git diff --name-only "$base" "$lsha" -- skills/ | cut -d/ -f2 | sort -u); do
     git cat-file -e "$lsha:skills/$s/evals" 2>/dev/null || continue
     tree=$(git rev-parse "$lsha:skills/$s")
     # The base check compares with the skill text the branch started from (the merge-base with main),
     # not the remote branch's last push, which may already hold the change a case is meant to test.
     mb=$(git merge-base "$lsha" origin/main 2>/dev/null || git merge-base "$lsha" main 2>/dev/null) || mb=$base
     need=()
-    git diff --quiet "$base" "$lsha" -- "skills/$s/evals" || need=(--need-base --push-base "$mb")
+    git diff --quiet "$base" "$lsha" -- "skills/$s/evals" || need=(--need-base)
+    # Skill text changed since the branch started: the entry's boundary check must not have been
+    # run against a later base, which would make the change look like none.
+    git diff --quiet "$mb" "$lsha" -- "skills/$s" ":(exclude)skills/$s/evals" || need+=(--need-boundary)
+    [ "${#need[@]}" -gt 0 ] && need+=(--push-base "$mb")
     if git show "$lsha:evals-history/$s.jsonl" 2>/dev/null |
         $PY scripts/eval_history.py covered --tree "$tree" ${need[@]+"${need[@]}"}; then
       echo "pre-push: $s ${tree:0:7} already has a passing recorded eval, not re-running"

@@ -18,6 +18,7 @@ except ImportError:
 ROOT = Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+BOUNDARY_TAG = re.compile(r"boundary:AC-\d+")  # eval_history.py holds the same pattern
 
 
 def frontmatter_block(text):
@@ -56,6 +57,27 @@ def check_frontmatter(text, name, problems):
             problems.append(f"{name}: SKILL.md description has an unquoted ': ' (invalid YAML; quote it or use a '>-' block scalar)")
 
 
+def eval_tags(text):
+    """A prompt frontmatter's `tags:` entries, flow (`[a, b]`) or block (`- a`) style, unquoted.
+    eval_history.py and check_eval_edits.py read the field the same way."""
+    m = re.search(r"^tags:\s*\[([^\]]*)\]", text, re.M)
+    if m:
+        items = m.group(1).split(",")
+    else:
+        m = re.search(r"^tags:\s*\n((?:\s+-\s*.*\n?)+)", text, re.M)
+        items = re.findall(r"-\s*(.*)", m.group(1)) if m else []
+    return [i.strip().strip("\"'") for i in items if i.strip()]
+
+
+def check_eval_tags(skill_dir, name, problems):
+    """A `boundary` tag must name the AC id of the rule its case pins (`boundary:AC-28`):
+    eval_history.py's boundary check reads only that form, so a bare one would pin nothing."""
+    for p in sorted(Path(skill_dir).glob("evals/*/prompt.md")):
+        for t in eval_tags(p.read_text(encoding="utf-8")):
+            if t.startswith("boundary") and not BOUNDARY_TAG.fullmatch(t):
+                problems.append(f"{name}: evals/{p.parent.name} tag '{t}' is not boundary:AC-<n>")
+
+
 def main():
     problems, skills_dir = [], ROOT / "skills"
     skill_dirs = sorted(p for p in skills_dir.iterdir() if p.is_dir()) if skills_dir.exists() else []
@@ -73,6 +95,7 @@ def main():
             problems.append(f"{name}: missing SKILL.md")
         else:
             check_frontmatter(skill_md.read_text(encoding="utf-8"), name, problems)
+        check_eval_tags(d, name, problems)
         pj = d / ".claude-plugin" / "plugin.json"
         if not pj.exists():
             problems.append(f"{name}: missing .claude-plugin/plugin.json"); continue

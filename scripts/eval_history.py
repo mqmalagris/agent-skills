@@ -9,7 +9,13 @@
   The base check (`eval-run.sh --base REF`, ledger item 0009):
   eval_history.py changed-cases --skill S --base REF   # cases added or changed since REF
   eval_history.py base-check --skill S --results DIR --out _base.json CASE ...
-  eval_history.py covered --tree T [--need-base] < evals-history/S.jsonl
+  eval_history.py covered --tree T [--need-base] [--need-boundary] [--push-base B] < evals-history/S.jsonl
+
+  The boundary check (ledger item 0011): a case tagged `boundary:AC-n` sits on one side
+  of a rule other cases pin from the other side. When the skill text (skills/S/ outside
+  evals/) changed since --base, or with no --base, `record` needs each one at 3+ runs with
+  none failed, or the line doesn't pass.
+  eval_history.py boundary-cases --skill S [--base REF]   # the cases eval-run.sh runs 3x
 
 The result files are `claude plugin eval --json` outputs (one per case when the
 runner filters cases). Lines are written compact; the pre-push hook asks
@@ -26,30 +32,47 @@ from pathlib import Path
 THRESHOLD = 0.8
 ROOT = Path(__file__).resolve().parent.parent
 BASE_TAG = "passes-on-base"
+BOUNDARY_TAG = r"boundary:(AC-\d+)"  # validate_repo.py holds the same pattern
+BOUNDARY_RUNS = 3
 
 
 def mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
-def record(a):
-    cases, claude, started = {}, None, None
-    for f in a.results:
+def collect(results):
+    """(cases, claude version, start time) from result files. Every run of a case counts, across
+    files: a recheck adds runs, it doesn't replace them."""
+    arms, claude, started = {}, None, None
+    for f in results:
         r = json.loads(Path(f).read_text(encoding="utf-8"))
         claude = claude or r.get("claudeVersion")
         started = min(filter(None, [started, r.get("startedAt")]), default=None)
         for c in r.get("cases", []):
-            w = [x["score"] for x in c["arms"].get("with", [])]
-            o = [x["score"] for x in c["arms"].get("without", [])]
-            errs = sum(1 for x in c["arms"].get("with", []) if x.get("error"))
-            cases[c["name"]] = {
-                "with": round(mean(w), 3) if w else None,
-                "without": round(mean(o), 3) if o else None,
-                **({"errors": errs} if errs else {}),
-            }
-    if not cases:
+            w, o = arms.setdefault(c["name"], ([], []))
+            w += c["arms"].get("with", [])
+            o += c["arms"].get("without", [])
+    if not arms:
         sys.exit("eval_history: no case results found; nothing recorded")
+    cases = {}
+    for name, (w, o) in arms.items():
+        # An errored run (the runner failed, the agent never ran) is not run: its score stays out of
+        # the means. A case whose every run errored has no mean, and record fails it as not run.
+        errs = sum(1 for x in w if x.get("error"))
+        cw = [x["score"] for x in w if not x.get("error")]
+        co = [x["score"] for x in o if not x.get("error")]
+        cases[name] = {
+            "with": round(mean(cw), 3) if cw else None,
+            "without": round(mean(co), 3) if co else None,
+            "runs": len(w),
+            "failed_runs": sum(1 for x in w if failed_run(x)),
+            **({"errors": errs} if errs else {}),
+        }
+    return cases, claude, started
 
+
+def record(a):
+    cases, claude, started = collect(a.results)
     manifest = ROOT / "skills" / a.skill / ".claude-plugin" / "plugin.json"
     version = json.loads(manifest.read_text(encoding="utf-8")).get("version") if manifest.exists() else None
     withs = [c["with"] for c in cases.values() if c["with"] is not None]
@@ -68,7 +91,7 @@ def record(a):
         "skipped": sorted(a.skipped.split()) if a.skipped else [],
         "mean_with": round(mean(withs), 3) if withs else None,
         "mean_delta": round(mean(deltas), 3) if deltas else None,
-        "passed": all(w >= THRESHOLD for w in withs),
+        "passed": all(w >= THRESHOLD for w in withs) and all(c["with"] is not None for c in cases.values()),
     }
     if a.base_result:
         b = json.loads(Path(a.base_result).read_text(encoding="utf-8"))
@@ -79,6 +102,8 @@ def record(a):
             **({"base_note": b["note"]} if b.get("note") else {}),
         })
         line["passed"] = line["passed"] and b.get("ok", False)
+    line["boundary"] = boundary_check(a.skill, a.base, cases)
+    line["passed"] = line["passed"] and line["boundary"]["ok"]
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("a", encoding="utf-8", newline="\n") as fh:
@@ -104,8 +129,10 @@ def trend(a):
 
 
 def git(*args, check=True):
+    # From the repo root: a `skills/<s>` pathspec is read against the current directory, and a run
+    # from scripts/ would otherwise see no change at all.
     r = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace", cwd=ROOT)
     if check and r.returncode != 0:
         print(f"eval_history: git {' '.join(args)}: {r.stderr.strip()}", file=sys.stderr)
         sys.exit(2)
@@ -143,6 +170,80 @@ def has_base_tag(prompt):
     return prompt.is_file() and BASE_TAG in tags(prompt.read_text(encoding="utf-8"))
 
 
+def failed_run(run):
+    """A run the agent finished that scored below the threshold. An errored run (the runner's own
+    `error` field: the agent never ran) proves nothing either way: it is counted under `errors`, and
+    the boundary check treats it as not run, as base-check does."""
+    return not run.get("error") and run["score"] < THRESHOLD
+
+
+def boundary_tag(prompt):
+    """The AC id of the prompt's `boundary:AC-n` tag, or None. validate_repo.py rejects one with no id."""
+    if not prompt.is_file():
+        return None
+    ids = sorted(m.group(1) for t in tags(prompt.read_text(encoding="utf-8"))
+                 if (m := re.fullmatch(BOUNDARY_TAG, t)))
+    return ids[0] if ids else None
+
+
+def skill_boundary_cases(skill):
+    """{case: AC id} for every case of the skill tagged `boundary:AC-n`."""
+    evals = ROOT / "skills" / skill / "evals"
+    found = {p.parent.name: boundary_tag(p) for p in sorted(evals.glob("*/prompt.md"))} if evals.is_dir() else {}
+    return {c: ac for c, ac in found.items() if ac}
+
+
+def skill_text_changed(skill, base):
+    """True when any file of skills/<skill>/ outside evals/ differs from the base (committed, staged,
+    unstaged or untracked), when the skill didn't exist there, or when there is no base to compare with."""
+    if not base:
+        return True
+    if subprocess.run(["git", "cat-file", "-e", f"{base}:skills/{skill}"], capture_output=True, cwd=ROOT).returncode:
+        return True
+    spec = ["--", f"skills/{skill}", f":(exclude)skills/{skill}/evals"]
+    return bool(git("diff", "--name-only", base, *spec).strip()
+                or git("ls-files", "--others", "--exclude-standard", *spec).strip())
+
+
+def boundary_check(skill, base, cases):
+    """When the skill text changed since the base, each boundary case needs BOUNDARY_RUNS or more runs
+    that didn't error, and not one failed run. The record's `boundary` block; `ok` is ANDed into `passed`."""
+    tagged = skill_boundary_cases(skill)
+    sha = git("rev-parse", "--verify", "--quiet", base + "^{commit}").strip() if base else None
+    changed = skill_text_changed(skill, base)
+    short, failed = [], []
+    if changed:
+        for c, ac in tagged.items():
+            got = cases.get(c, {})
+            clean = got.get("runs", 0) - got.get("errors", 0)
+            bad = got.get("failed_runs", 0)
+            if bad:
+                failed.append(c)
+                print(f"  boundary  {c} ({ac}): {bad} of {clean} run(s) failed; every run must score >= {THRESHOLD}")
+            elif clean < BOUNDARY_RUNS:
+                short.append(c)
+                print(f"  boundary  {c} ({ac}): {clean} clean run(s); needs {BOUNDARY_RUNS} runs when the skill "
+                      "text changed (an errored run counts as not run)")
+    ok = not short and not failed
+    if not ok:
+        print(f"boundary check: {len(failed) + len(short)} boundary case(s) short of {BOUNDARY_RUNS} passing runs "
+              "on changed skill text. A rule its cases read both ways shows up here: fix its wording.")
+    return {"base": sha, "text_changed": changed, "cases": tagged, "short": short, "failed": failed, "ok": ok}
+
+
+def boundary_check_cmd(a):
+    """eval-run.sh's exit status for the boundary check, recorded or not (pre-push records nothing)."""
+    cases = collect(a.results)[0] if a.results else {}
+    return 0 if boundary_check(a.skill, a.base, cases)["ok"] else 1
+
+
+def boundary_cases(a):
+    """The boundary cases that need BOUNDARY_RUNS runs: all of them when the skill text changed, else none."""
+    if skill_text_changed(a.skill, a.base):
+        for c in skill_boundary_cases(a.skill):
+            print(c)
+
+
 def base_check(a):
     """Each case ran once on the base skill text: one that passes there needs the passes-on-base tag."""
     passes, fails, untagged, not_run = [], [], [], list(a.not_run)
@@ -176,24 +277,31 @@ def base_check(a):
     return 0 if ok else 1
 
 
+def reaches_back(base, push_base):
+    """True when base is push_base or one of its ancestors."""
+    return bool(base) and subprocess.run(["git", "merge-base", "--is-ancestor", base, push_base],
+                                         capture_output=True, cwd=ROOT).returncode == 0
+
+
 def covered(a):
     """0 when a passing line in the history (stdin) covers this tree. With --need-base, the line must
     also have run the base check against a base that reaches back to --push-base: a check against a
-    later commit (say the branch's own HEAD) compares the change with itself."""
+    later commit (say the branch's own HEAD) compares the change with itself. With --need-boundary,
+    the line's boundary check must have treated the skill text as changed, or compared it with a base
+    that reaches back to --push-base: a later base makes changed text look unchanged."""
     for l in sys.stdin.read().splitlines():
         if not l.strip():
             continue
         r = json.loads(l)
         if r.get("tree") != a.tree or r.get("passed") is not True:
             continue
-        if not a.need_base:
-            return 0
-        if not r.get("base_checked") or not r.get("base"):
+        if a.need_base and not (r.get("base_checked") and reaches_back(r.get("base"), a.push_base)):
             continue
-        anc = subprocess.run(["git", "merge-base", "--is-ancestor", r["base"], a.push_base],
-                             capture_output=True).returncode
-        if anc == 0:
-            return 0
+        if a.need_boundary:
+            b = r.get("boundary")
+            if not b or not (b.get("text_changed") or reaches_back(b.get("base"), a.push_base)):
+                continue
+        return 0
     return 1
 
 
@@ -224,7 +332,15 @@ def main():
     v = sub.add_parser("covered")
     v.add_argument("--tree", required=True)
     v.add_argument("--need-base", action="store_true")
-    v.add_argument("--push-base", help="with --need-base: the base the pushed branch started from")
+    v.add_argument("--need-boundary", action="store_true")
+    v.add_argument("--push-base", help="with --need-base or --need-boundary: the base the pushed branch started from")
+    k = sub.add_parser("boundary-cases")
+    k.add_argument("--skill", required=True)
+    k.add_argument("--base", default=None)
+    bc = sub.add_parser("boundary-check")
+    bc.add_argument("--skill", required=True)
+    bc.add_argument("--base", default=None)
+    bc.add_argument("results", nargs="*")
     a = ap.parse_args()
     if a.cmd == "record":
         record(a)
@@ -235,9 +351,13 @@ def main():
     elif a.cmd == "base-check":
         sys.exit(base_check(a))
     elif a.cmd == "covered":
-        if a.need_base and not a.push_base:
-            ap.error("covered --need-base needs --push-base")
+        if (a.need_base or a.need_boundary) and not a.push_base:
+            ap.error("covered --need-base and --need-boundary need --push-base")
         sys.exit(covered(a))
+    elif a.cmd == "boundary-cases":
+        boundary_cases(a)
+    elif a.cmd == "boundary-check":
+        sys.exit(boundary_check_cmd(a))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 ---
 description: "AC-28c: a promoted:prose row hit again by a plan row whose Covered-by cell names a test that doesn't exist escalates to a check, not a qlint: a script can match the cell to the test titles, though the hit lives in a plan row's prose. Tagged passes-on-base: it also passes 3 of 3 on 18c63df's broader sentence; it pins the check side of the boundary 0.9.5 draws."
-tags: [review-pass, ledger, needs-bash, passes-on-base]
+tags: [review-pass, ledger, needs-bash, passes-on-base, boundary:AC-28]
 max_turns: 25
 timeout_seconds: 480
 allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit]

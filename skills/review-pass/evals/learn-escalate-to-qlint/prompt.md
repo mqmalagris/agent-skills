@@ -1,6 +1,6 @@
 ---
 description: "AC-28a: a promoted:prose row hit again by a plan row claiming a test covers more than it asserts escalates to a qlint, and the proposal says why a check and a design can't state the rule."
-tags: [review-pass, ledger, needs-bash]
+tags: [review-pass, ledger, needs-bash, passes-on-base, boundary:AC-28]
 max_turns: 25
 timeout_seconds: 480
 allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit]
