@@ -33,14 +33,8 @@ sys.exit(0 if score >= 0.8 else 1)
 '''
 
 
-def git(repo, *args):
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
-
-
-def write(repo, rel, text):
-    p = Path(repo) / rel
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text, encoding="utf-8")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gitrepo import git, write  # noqa: E402
 
 
 @unittest.skipIf(sys.platform == "win32", "POSIX only: the fake claude is a shell-run script")

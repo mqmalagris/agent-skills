@@ -21,11 +21,13 @@ passes on the base text, and then needs the tag, which this lists.
 
 Exits 1 when it lists anything, 0 otherwise, 2 when it couldn't check (a git
 error, or no base). Only the user can clear the list: the agent that made an
-edit can't vouch for it. <ref> defaults to the merge-base with origin/HEAD
-(then origin/main, then main).
+edit can't vouch for it. <ref> defaults to the review base (review_base.py).
 """
 import argparse, re, subprocess, sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from review_base import NoReviewBase, review_base
 
 BASE_TAG = "passes-on-base"  # eval_history.py's base check reads the same tag
 
@@ -74,17 +76,16 @@ def tags(text):
 
 
 def default_base():
-    for ref in ("origin/HEAD", "origin/main", "main"):
-        r = git("merge-base", "HEAD", ref, check=False)
-        if r.returncode == 0:
-            return r.stdout.strip()
-    print("check_eval_edits: no base found; pass --base <ref>", file=sys.stderr)
-    sys.exit(2)
+    try:
+        return review_base("HEAD")
+    except NoReviewBase as e:
+        print(f"check_eval_edits: {e}; pass --base <ref>", file=sys.stderr)
+        sys.exit(2)
 
 
 def main():
     ap = argparse.ArgumentParser(description="List eval inputs changed after they existed.")
-    ap.add_argument("--base", help="the ref the branch started from (default: merge-base with origin)")
+    ap.add_argument("--base", help="the ref the branch started from (default: the review base, scripts/review_base.py)")
     base = ap.parse_args().base or default_base()
     base = git("rev-parse", "--verify", "--quiet", base + "^{commit}").stdout.strip()
 

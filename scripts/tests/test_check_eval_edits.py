@@ -14,14 +14,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent
 
 
-def git(repo, *args):
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
-
-
-def write(repo, rel, text):
-    p = Path(repo) / rel
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text, encoding="utf-8")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gitrepo import git, write  # noqa: E402
 
 
 class CheckEvalEdits(unittest.TestCase):
@@ -32,7 +26,8 @@ class CheckEvalEdits(unittest.TestCase):
         git(self.repo, "config", "user.name", "t")
         git(self.repo, "config", "commit.gpgsign", "false")
         (Path(self.repo) / "scripts").mkdir()
-        shutil.copy(SCRIPTS / "check_eval_edits.py", Path(self.repo) / "scripts")
+        for f in ("check_eval_edits.py", "review_base.py"):
+            shutil.copy(SCRIPTS / f, Path(self.repo) / "scripts")
         write(self.repo, "skills/demo/SKILL.md", "# demo\n")
         write(self.repo, "skills/demo/evals/old-case/prompt.md", "---\ntags: [demo]\n---\nDo the thing.\n")
         write(self.repo, "skills/demo/evals/old-case/graders/g.md", "---\ntype: llm\n---\nPASS if X.\n")
