@@ -61,7 +61,7 @@ Which rules were validated, on what content, with which model, is kept next to t
 | .claude/lints/plan-row-matches-test.md | <git hash-object of the file> | <model id> | 2026-12-12 |
 ```
 
-A rule needs validating when no line matches its path and its current `git hash-object <file>`, which covers a new rule and any edit to one (in the diff or outside it, a client rule edited by hand included), or when that line's model differs from the model id the judge reports. That judge runs on the rule's own judge model, so a rule whose `model` changes is validated on the new one: the edit changes the file's hash anyway. Step 7 writes the line for each rule found sound ([ledger.md](ledger.md)), replacing the rule's older line.
+A rule needs validating when no line matches its path and its current `git hash-object <file>`, which covers a new rule and any edit to one (in the diff or outside it, a client rule edited by hand included), or when that line's model differs from the model id the judge reports. That judge runs on the rule's own judge model, so a rule is always validated on the model it's judged on. Which copy of a rule the diff edits gets validated and judged, and when, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call. Step 7 writes the line for each rule found sound ([ledger.md](ledger.md)), replacing the rule's older line.
 
 ## Running
 
