@@ -9,6 +9,7 @@ Promoted from repeat review findings (each class seen in two separate reviews).
 - When a change adds or edits a condition for when something runs or skips, search every file that states that condition and make them agree.
 - When rewriting a section, list each instruction the old text gave and keep, move or drop each one on purpose.
 - When a step picks a commit to tag, blame or cite, say which commit it must be and check the file at that commit shows what the step claims.
+- Every case a plan decides (an Edge Cases row marked handle or won't) or a rule states gets a test, or a lint example, that fails without it, before review.
 
 ## Checks
 

@@ -2,13 +2,21 @@
 id: policy-named-not-restated
 class: policy-restated-outside-owner
 paths: ["skills/*/*.md", "skills/*/references/**/*.md", "skills/*/reference/**/*.md", "skills/*/resources/**/*.md", "skills/*/frameworks/**/*.md", "skills/*/topics/**/*.md", "skills/*/languages/**/*.md", "skills/*/workflows/**/*.md", "skills/*/checklists/**/*.md", "skills/*/general/**/*.md", "CLAUDE.md", "VERSIONING.md"]
+model: sonnet
 ---
 
 # A rule's owner is named, not restated
 
-**Rule.** Judge only added lines, reading each with its hunk's context lines and the file it's in. When the added text, or a context line next to it, names another file, script, section or table as the place a rule lives (`eval-run.sh`, "the ladder", "the Check kinds table", "per stage-0.md"), the added text may point at it and say in a clause what it gates, then stop. It FAILs when it goes on to state that owner's rule itself: when it applies, what it accepts or rejects, which cases trigger it, its steps, or the list of things it covers, in any wording. The owner can be another section or table of the same file: a section that names it and then restates it FAILs as a copy in another file would. Only the owning place itself, adding to or rewording the rule where it lives (rows added to the table it names, under that table's own heading), PASSes at any length, and so does an added line stating a new step or requirement this file itself owns while naming the other file only as where something comes from. A restatement that names no owner anywhere in the hunk PASSes: who owns a rule can't be judged from a hunk that doesn't say.
+**Rule.** Judge only added lines, each read with its hunk's context lines and the file it's in. Removed lines are never judged, and a name in a removed line doesn't count as naming an owner.
 
-**Why.** Every copy of a rule is one more place that drifts: in this repo each restated copy dropped part of the original (the origin fallbacks, the files a linter is told to skip, the tag requirement's case). The owner already says it; naming the owner is enough, and only the user can decide a copy is worth keeping.
+When an added line, or a context line next to it, names another file, script, section or table as the place a rule lives (`eval-run.sh`, "the ladder", "the Check kinds table", "per stage-0.md"), the added text may point at it and say in a clause what it gates (the eval run, the publish, the push), then stop. It FAILs when it goes on to state that owner's rule itself: when it applies, which cases trigger it, what it accepts or rejects, its steps, or the list of things it covers, in any wording. Saying which cases the owner's check covers ("every new or changed case", "linters and formatters") states its rule; naming the thing it gates doesn't. The owner can be another section or table of the same file: a section that names it and then restates it FAILs as a copy in another file would.
+
+These PASS:
+- the owning place itself, adding to or rewording the rule where it lives (rows added to the table it names, under that table's own heading), at any length;
+- an added line stating a new step or requirement this file owns, naming the other file only as where something comes from. If that line also states the owner's condition, it FAILs;
+- a restatement when no added or context line in the hunk names an owner: who owns a rule can't be judged from a hunk that doesn't say.
+
+**Why.** Every copy of a rule is one more place that drifts: in this repo each restated copy dropped part of the original (the origin fallbacks, the files a linter is told to skip, the tag requirement's case). The owner already says it; naming the owner is enough, and only the user can decide a copy is worth keeping. Removing a copy that already exists goes through rewrite-keeps-instructions like any other removed instruction.
 
 ## Examples
 
@@ -67,9 +75,46 @@ paths: ["skills/*/*.md", "skills/*/references/**/*.md", "skills/*/reference/**/*
 +A case that passes on the base without the `passes-on-base` tag aborts the run.
 ```
 
-### near-miss (pass)
+### near-miss (fail)
 ```diff
 @@ -21,1 +21,2 @@ skills/publish-skill/SKILL.md
  If the skill ships an `evals/` suite, the script runs it before committing.
 +eval-run.sh's base check gates every new or changed case.
+```
+
+### near-miss (pass)
+```diff
+@@ -21,1 +21,2 @@ skills/publish-skill/SKILL.md
+ If the skill ships an `evals/` suite, the script runs it before committing.
++eval-run.sh's base check gates the eval run.
+```
+
+### near-miss (pass)
+```diff
+@@ -21,1 +21,2 @@ skills/publish-skill/SKILL.md
+ If the skill ships an `evals/` suite, the script runs it before committing.
++A case that passes on the base without the `passes-on-base` tag aborts the run.
+```
+
+### near-miss (pass)
+```diff
+@@ -21,2 +21,2 @@ skills/publish-skill/SKILL.md
+ If the skill ships an `evals/` suite, the script runs it before committing.
+-A suite below threshold aborts, and so does a case that passes on the published text without the `passes-on-base` tag (see eval-run.sh).
++eval-run.sh's base check gates the eval run.
+```
+
+### near-miss (pass)
+```diff
+@@ -21,2 +21,2 @@ skills/publish-skill/SKILL.md
+ If the skill ships an `evals/` suite, the script runs it before committing.
+-Its base check belongs to eval-run.sh.
++A case that passes on the base without the `passes-on-base` tag aborts the run.
+```
+
+### near-miss (fail)
+```diff
+@@ -21,1 +21,2 @@ skills/publish-skill/SKILL.md
+ If the skill ships an `evals/` suite, the script runs it before committing.
++It then commits the record eval-run.sh writes, but only when every new or changed case without the `passes-on-base` tag failed on the base.
 ```
