@@ -14,16 +14,8 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 REPO = SCRIPTS.parent
-
-
-def git(repo, *args):
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
-
-
-def write(repo, rel, text):
-    p = Path(repo) / rel
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text, encoding="utf-8")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gitrepo import git, init_repo, write  # noqa: E402
 
 
 def commit(repo, msg, rel="f.txt", text=None):
@@ -31,15 +23,6 @@ def commit(repo, msg, rel="f.txt", text=None):
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", msg)
     return git(repo, "rev-parse", "HEAD").strip()
-
-
-def init_repo(prefix):
-    repo = tempfile.mkdtemp(prefix=prefix)
-    git(repo, "init", "-q", "-b", "main")
-    git(repo, "config", "user.email", "t@example.com")
-    git(repo, "config", "user.name", "t")
-    git(repo, "config", "commit.gpgsign", "false")
-    return repo
 
 
 def with_helper(repo, *extra):
@@ -100,6 +83,22 @@ class ReviewBase(unittest.TestCase):
             self.assertIn(ref, r.stderr)
         self.assertEqual(r.stdout.strip(), "")
 
+    def test_unknown_commit_is_named_as_unknown_not_unrelated(self):
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.m)
+        r = self.helper("no-such-ref")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("no such commit", r.stderr)
+        self.assertNotIn("shares no history", r.stderr)
+
+    def test_dangling_origin_head_falls_through_to_origin_main(self):
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.m)
+        git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone")
+        git(self.repo, "switch", "-q", "-c", "feat/x")
+        commit(self.repo, "x")
+        r = self.helper()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), self.m)
+
     def test_local_main_is_the_last_fallback(self):
         git(self.repo, "switch", "-q", "-c", "feat/x")
         commit(self.repo, "x")
@@ -155,9 +154,9 @@ class PrePushReviewBase(unittest.TestCase):
         shutil.rmtree(self.repo, ignore_errors=True)
         shutil.rmtree(self.bin, ignore_errors=True)
 
-    def push(self, rsha):
+    def push(self, rsha, stdin=None):
         lsha = git(self.repo, "rev-parse", "HEAD").strip()
-        stdin = f"refs/heads/feat/x {lsha} refs/heads/feat/x {rsha}\n"
+        stdin = stdin or f"refs/heads/feat/x {lsha} refs/heads/feat/x {rsha}\n"
         return subprocess.run(["bash", "scripts/hooks/pre-push"], cwd=self.repo, env=self.env,
                               capture_output=True, text=True, input=stdin)
 
@@ -210,6 +209,90 @@ class PrePushReviewBase(unittest.TestCase):
         self.assertIn("no review base", (r.stdout + r.stderr).lower())
         self.assertEqual(self.logged(), [])
 
+    def test_two_refs_each_get_their_own_base_past_a_ref_with_none(self):
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.m)
+        git(self.repo, "switch", "-q", "--orphan", "site")      # first ref: no base, no evals
+        git(self.repo, "checkout", "main", "--", "scripts")
+        site = commit(self.repo, "site", rel="index.html", text="<p>site</p>\n")
+        git(self.repo, "switch", "-q", "-c", "feat/x", self.m)  # second ref: a changed case
+        x = commit(self.repo, "a case reworded", rel="skills/demo/evals/edge/prompt.md",
+                   text="---\ntags: [demo]\n---\nEdge, reworded.\n")
+        z = "0" * 40
+        r = self.push(None, stdin=f"refs/heads/site {site} refs/heads/site {z}\n"
+                                  f"refs/heads/feat/x {x} refs/heads/feat/x {z}\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.logged(), [f"eval-run demo --base {self.m}"], r.stdout + r.stderr)
+
+    def test_branch_deletion_checks_nothing(self):
+        r = self.push(None, stdin=f"(delete) {'0' * 40} refs/heads/feat/x {self.m}\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.logged(), [])
+        self.assertNotIn("review base", (r.stdout + r.stderr).lower())
+
+    def test_stderr_on_success_stays_out_of_the_base(self):
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.m)
+        git(self.repo, "switch", "-q", "-c", "feat/x")
+        noisy = Path(self.repo) / "scripts" / "review_base.py"
+        noisy.write_text("import sys\nsys.stderr.write('a warning\\n')\n" + noisy.read_text(encoding="utf-8"),
+                         encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "noisy helper")
+        commit(self.repo, "a case reworded", rel="skills/demo/evals/edge/prompt.md",
+               text="---\ntags: [demo]\n---\nEdge, reworded.\n")
+        r = self.push("0" * 40)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.logged(), [f"eval-run demo --base {self.m}"], r.stdout + r.stderr)
+
+    def test_no_base_guard_holds_with_a_listing_past_the_pipe_buffer(self):
+        # grep -q exits at the first evals path; a long listing after it used to SIGPIPE ls-tree.
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.m)
+        git(self.repo, "switch", "-q", "--orphan", "feat/x")
+        git(self.repo, "checkout", "main", "--", "scripts")
+        demo_skill(self.repo)
+        for i in range(3000):
+            write(self.repo, f"skills/demo/references/{'r' * 60}-{i:04d}.md", "r\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "orphan with evals and a long tree")
+        r = self.push("0" * 40)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(self.logged(), [])
+
+
+class PublishReviewBase(unittest.TestCase):
+    """publish_skill takes the eval base check's base from the repo's review_base.py."""
+
+    def setUp(self):
+        self.repo = init_repo("publish-base-")
+        self.m = commit(self.repo, "m")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.m)
+        sys.path.insert(0, str(REPO / "skills" / "publish-skill" / "scripts"))
+        import importlib
+        self.ps = importlib.import_module("publish_skill")
+
+    def tearDown(self):
+        sys.path.pop(0)
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def test_returns_the_review_base(self):
+        git(self.repo, "switch", "-q", "-c", "feat/x")
+        with_helper(self.repo)
+        commit(self.repo, "later")      # HEAD moves past origin/main: the base stays origin/main's
+        self.assertEqual(self.ps.review_base_sha(Path(self.repo)), self.m)
+
+    def test_aborts_naming_the_refs_when_there_is_none(self):
+        git(self.repo, "switch", "-q", "--orphan", "lone")
+        with_helper(self.repo)
+        commit(self.repo, "lone", rel="g.txt")
+        with self.assertRaises(SystemExit) as cm:
+            self.ps.review_base_sha(Path(self.repo))
+        self.assertIn("no review base", str(cm.exception.code))
+        self.assertIn("origin/main", str(cm.exception.code))
+
+    def test_aborts_when_the_cache_has_no_helper(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.ps.review_base_sha(Path(self.repo))
+        self.assertIn("no review base", str(cm.exception.code))
+
 
 class CheckEvalEditsBase(unittest.TestCase):
     """AC-54c, AC-55b: check_eval_edits takes its default base from the helper."""
@@ -252,13 +335,24 @@ class CheckEvalEditsBase(unittest.TestCase):
 
 
 # A script finds a base when it runs `git merge-base` without `--is-ancestor` (an ancestry test
-# is a yes/no check, not a base). Shell: `git merge-base ...`; Python: a list with "merge-base".
-MERGE_BASE_CALL = re.compile(r"git\W{1,6}merge-base(?!\W{0,6}--is-ancestor)")
+# is a yes/no check, not a base). Read over the whole file, not line by line, so a call split
+# across lines or given options first (`git -C dir merge-base`) still counts: a `merge-base`
+# that is a quoted word (a list item, a variable's value) or comes within a short reach after
+# `git`, with no `--is-ancestor` right after it. Comment lines don't count.
+REACH_BACK, REACH_ON = 60, 40
 
 
 def finds_a_base(text):
-    return [l.strip() for l in text.splitlines()
-            if MERGE_BASE_CALL.search(l) and not l.lstrip().startswith("#")]
+    code = "\n".join("" if l.lstrip().startswith("#") else l for l in text.splitlines())
+    hits = []
+    for m in re.finditer(r"(?<![-\w])merge-base\b", code):
+        before = code[max(0, m.start() - REACH_BACK):m.start()]
+        after = code[m.end():m.end() + REACH_ON]
+        quoted = before.endswith(('"', "'"))
+        after_git = re.search(r"\bgit\b[^\n#]*\n?[^\n#]*$", before) is not None
+        if (quoted or after_git) and "--is-ancestor" not in after:
+            hits.append(code[code.rfind("\n", 0, m.start()) + 1:code.find("\n", m.end()) % (len(code) + 1)].strip())
+    return hits
 
 
 class OneOwner(unittest.TestCase):
@@ -274,19 +368,27 @@ class OneOwner(unittest.TestCase):
                      for p in self.scripts() if p.name != "review_base.py"}
         self.assertEqual({k: v for k, v in offenders.items() if v}, {})
 
-    def test_ac_55a_fails_on_329e6cc_pre_push(self):
-        # 329e6cc's pre-push, line 42: the hook computed its own base.
+    def test_ac_55a_flags_a_hand_rolled_base_in_shell(self):
+        # The pre-push line ledger item 0015 cites (329e6cc): the hook computed its own base.
         line = '    base=$(git merge-base "$lsha" origin/main 2>/dev/null || git merge-base "$lsha" main 2>/dev/null) || continue'
         self.assertTrue(finds_a_base(line))
 
     def test_ac_55a_near_misses(self):
+        # ancestry tests and prose: not a base
         self.assertFalse(finds_a_base('run(["git", "merge-base", "--is-ancestor", rev, BASE], check=False)'))
         self.assertFalse(finds_a_base('subprocess.run(["git", "merge-base", "--is-ancestor", base, push_base],'))
+        self.assertFalse(finds_a_base('subprocess.run(["git", "merge-base",\n                "--is-ancestor", a, b])'))
+        self.assertFalse(finds_a_base("git merge-base --is-ancestor A B"))
         self.assertFalse(finds_a_base("# the merge-base with origin's default branch"))
+        self.assertFalse(finds_a_base('"""<ref> defaults to the merge-base of HEAD with origin."""'))
+        # a base, however the call is written
         self.assertTrue(finds_a_base('r = git("merge-base", "HEAD", ref, check=False)'))
         self.assertTrue(finds_a_base('mb=$(git merge-base "$lsha" origin/main)'))
         self.assertTrue(finds_a_base("subprocess.run(['git', 'merge-base', 'HEAD', 'origin/main'])"))
-        self.assertFalse(finds_a_base("git merge-base --is-ancestor A B"))
+        self.assertTrue(finds_a_base('mb=$(git -C "$dir" merge-base HEAD origin/main)'))
+        self.assertTrue(finds_a_base('subprocess.run(["git", "-C", repo, "merge-base", "HEAD", ref])'))
+        self.assertTrue(finds_a_base('subprocess.run(["git",\n                "merge-base", "HEAD", ref])'))
+        self.assertTrue(finds_a_base('verb = "merge-base"\nsubprocess.run(["git", verb, "HEAD", ref])'))
 
 
 if __name__ == "__main__":

@@ -92,6 +92,17 @@ def ensure_repo(repo_dir: Path):
         run(["git", "clone", REPO + ".git", str(repo_dir)])
 
 
+def review_base_sha(repo_dir: Path) -> str:
+    """The repo's review base (its scripts/review_base.py), for the eval base check. In the
+    cache, reset to origin/main, that's the published skill text. Exits when there's none."""
+    rb = subprocess.run([sys.executable, "scripts/review_base.py", "HEAD"], cwd=repo_dir,
+                        capture_output=True, text=True)
+    sha = rb.stdout.strip()
+    if rb.returncode != 0 or not sha:
+        sys.exit(f"! no review base for the eval base check: {(rb.stderr or rb.stdout).strip() or 'scripts/review_base.py failed'}")
+    return sha
+
+
 def changelog_add(repo_dir: Path, entry: str):
     cl = repo_dir / "CHANGELOG.md"
     if not cl.exists():
@@ -212,13 +223,8 @@ def main():
         if not bash:
             sys.exit("! bash not found to run evals; install Git Bash or pass --skip-evals")
         print(f"running {name} evals (recorded to evals-history/{name}.jsonl) ...", flush=True)
-        # The base check runs against the repo's review base, which for this cache (reset to
-        # origin/main) is the published skill text.
-        rb = subprocess.run([sys.executable, "scripts/review_base.py", "HEAD"], cwd=args.repo_dir,
-                            capture_output=True, text=True)
-        if rb.returncode != 0 or not rb.stdout.strip():
-            sys.exit(f"! no review base for the eval base check: {(rb.stderr or rb.stdout).strip()}")
-        if subprocess.run([bash, "scripts/eval-run.sh", name, "--record", "--base", rb.stdout.strip()],
+        base = review_base_sha(args.repo_dir)
+        if subprocess.run([bash, "scripts/eval-run.sh", name, "--record", "--base", base],
                           cwd=args.repo_dir).returncode != 0:
             sys.exit(f"! {name} evals below threshold; fix the skill, or pass --skip-evals to publish anyway")
 

@@ -85,7 +85,7 @@ def default_base():
 
 def main():
     ap = argparse.ArgumentParser(description="List eval inputs changed after they existed.")
-    ap.add_argument("--base", help="the ref the branch started from (default: merge-base with origin)")
+    ap.add_argument("--base", help="the ref the branch started from (default: the review base, scripts/review_base.py)")
     base = ap.parse_args().base or default_base()
     base = git("rev-parse", "--verify", "--quiet", base + "^{commit}").stdout.strip()
 

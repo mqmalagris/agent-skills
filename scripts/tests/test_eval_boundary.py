@@ -17,29 +17,14 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent
 
 
-def git(repo, *args):
-    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
-
-
-def write(repo, rel, text):
-    p = Path(repo) / rel
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(text, encoding="utf-8")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gitrepo import git, init_repo, write  # noqa: E402
 
 
 def result(case, scores, error=None):
     arms = [{"score": s, **({"error": error} if error else {})} for s in scores]
     return {"claudeVersion": "test", "startedAt": "2026-12-23T00:00:00Z",
             "cases": [{"name": case, "arms": {"with": arms}}]}
-
-
-def init_repo(prefix):
-    repo = tempfile.mkdtemp(prefix=prefix)
-    git(repo, "init", "-q", "-b", "main")
-    git(repo, "config", "user.email", "t@example.com")
-    git(repo, "config", "user.name", "t")
-    git(repo, "config", "commit.gpgsign", "false")
-    return repo
 
 
 def demo_skill(repo):

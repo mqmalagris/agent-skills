@@ -23,6 +23,10 @@ class NoReviewBase(Exception):
 
 
 def review_base(commit="HEAD", cwd=None):
+    known = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{commit}^{{commit}}"],
+                           cwd=cwd, capture_output=True, text=True)
+    if known.returncode != 0:
+        raise NoReviewBase(f"no review base for {commit}: no such commit")
     for ref in REFS:
         r = subprocess.run(["git", "merge-base", commit, ref], cwd=cwd, capture_output=True, text=True)
         if r.returncode == 0 and r.stdout.strip():

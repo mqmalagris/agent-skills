@@ -17,6 +17,11 @@
 # test the change. When the push changes the skill text (any file outside
 # evals/), the entry's boundary check must have compared it with the branch's
 # merge-base or treated it as changed (eval_history.py `covered --need-boundary`).
+#
+# Those checks compare with the review base (scripts/review_base.py). A pushed
+# ref with none (an orphan branch, a clone that never fetched origin) blocks the
+# push when it holds any skills/*/evals, and is let through with a note when it
+# holds none.
 
 set -uo pipefail
 
@@ -35,6 +40,8 @@ for c in python3 python "py -3"; do
 done
 [ -n "$PY" ] || { echo "pre-push: python 3 not found, evals skipped"; exit 0; }
 
+errf=$(mktemp)
+trap 'rm -f "$errf"' EXIT
 todo=""
 bases=""
 while read -r _lref lsha _rref rsha; do
@@ -42,9 +49,13 @@ while read -r _lref lsha _rref rsha; do
   [ "$lsha" = "$zero" ] && continue                     # branch deletion
   # The review base (scripts/review_base.py): what the base check and the boundary check compare
   # with. Not the remote branch's last push, which may already hold the change a case tests.
-  if ! mb=$($PY scripts/review_base.py "$lsha" 2>&1); then
-    if git ls-tree -r --name-only "$lsha" -- skills | grep -q '^skills/[^/]*/evals/'; then
-      echo "pre-push: $mb"
+  # stdout only: anything on stderr (a python warning) must not end up in the sha.
+  if ! mb=$($PY scripts/review_base.py "$lsha" 2>"$errf"); then
+    # The listing is saved, not piped: under pipefail, grep -q's early exit can kill
+    # ls-tree with SIGPIPE and read as "no evals".
+    listing=$(git ls-tree -r --name-only "$lsha" -- skills)
+    if grep '^skills/[^/]*/evals/' <<<"$listing" >/dev/null; then
+      echo "pre-push: $(cat "$errf")"
       echo "pre-push: this push holds skill evals, so it can't be checked without a base: fetch origin, or SKIP_EVALS=1 to push anyway"
       exit 1
     fi
