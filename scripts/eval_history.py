@@ -3,20 +3,29 @@
 
   eval_history.py record --skill S --tree T --runs N --ablation A \
       [--skipped "a b"] --out evals-history/S.jsonl result1.json [result2.json ...]
+      [--base REF --base-result _base.json]
   eval_history.py trend  [S ...]      # table of every recorded run, oldest first
 
+  The base check (`eval-run.sh --base REF`, ledger item 0009):
+  eval_history.py changed-cases --skill S --base REF   # cases added or changed since REF
+  eval_history.py base-check --skill S --results DIR --out _base.json CASE ...
+  eval_history.py covered --tree T [--need-base] < evals-history/S.jsonl
+
 The result files are `claude plugin eval --json` outputs (one per case when the
-runner filters cases). Lines are written compact so the pre-push hook can grep
-for `"tree":"<hash>"` and `"passed":true` without parsing JSON.
+runner filters cases). Lines are written compact; the pre-push hook asks
+`covered` whether a passing line already covers the pushed content.
 """
 import argparse
 import datetime as dt
 import json
+import re
+import subprocess
 import sys
 from pathlib import Path
 
 THRESHOLD = 0.8
 ROOT = Path(__file__).resolve().parent.parent
+BASE_TAG = "passes-on-base"
 
 
 def mean(xs):
@@ -61,6 +70,15 @@ def record(a):
         "mean_delta": round(mean(deltas), 3) if deltas else None,
         "passed": all(w >= THRESHOLD for w in withs),
     }
+    if a.base_result:
+        b = json.loads(Path(a.base_result).read_text(encoding="utf-8"))
+        line.update({
+            "base": a.base,
+            "base_checked": True,
+            "passes_on_base": b.get("passes_on_base", []),
+            **({"base_note": b["note"]} if b.get("note") else {}),
+        })
+        line["passed"] = line["passed"] and b.get("ok", False)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("a", encoding="utf-8", newline="\n") as fh:
@@ -85,6 +103,78 @@ def trend(a):
                   f"{r['mean_with']:>5.2f} {d:>6}  {'yes' if r['passed'] else 'NO ':<4}  {', '.join(low) or '-'}{skip}")
 
 
+def git(*args):
+    r = subprocess.run(["git", *args], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"eval_history: git {' '.join(args)}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def changed_cases(a):
+    """Cases of the skill that still exist and have any file added or changed since the base."""
+    evals = f"skills/{a.skill}/evals/"
+    paths = git("diff", "--name-only", "--diff-filter=d", a.base, "--", evals).split("\n")
+    paths += git("ls-files", "--others", "--exclude-standard", "--", evals).split("\n")
+    cases = set()
+    for p in filter(None, paths):
+        name = p[len(evals):].split("/")[0]
+        if name and name != "results" and (Path(evals) / name / "prompt.md").is_file():
+            cases.add(name)
+    for c in sorted(cases):
+        print(c)
+
+
+def has_base_tag(prompt):
+    """True when the prompt's frontmatter `tags:` list names the passes-on-base tag."""
+    text = prompt.read_text(encoding="utf-8") if prompt.is_file() else ""
+    m = re.search(r"^tags:\s*\[([^\]]*)\]", text, re.M)
+    return bool(m) and BASE_TAG in [t.strip() for t in m.group(1).split(",")]
+
+
+def base_check(a):
+    """Each case ran once on the base skill text: one that passes there needs the passes-on-base tag."""
+    passes, fails, untagged, not_run = [], [], [], []
+    for case in a.cases:
+        f = Path(a.results) / f"{case}.json"
+        arms = []
+        if f.is_file():
+            r = json.loads(f.read_text(encoding="utf-8"))
+            arms = next((c["arms"].get("with", []) for c in r.get("cases", []) if c["name"] == case), [])
+        if not arms or any(x.get("error") for x in arms):
+            not_run.append(case)
+            continue
+        if mean([x["score"] for x in arms]) >= THRESHOLD:
+            passes.append(case)
+            if not has_base_tag(ROOT / "skills" / a.skill / "evals" / case / "prompt.md"):
+                untagged.append(case)
+        else:
+            fails.append(case)
+    for c in fails:
+        print(f"  fails on base  {c}")
+    for c in passes:
+        print(f"  passes on base {c}" + ("   needs the `passes-on-base` tag" if c in untagged else "   (tagged)"))
+    for c in not_run:
+        print(f"  not run        {c}   (no result, or an error on the base run)")
+    ok = not untagged and not not_run
+    if untagged:
+        print(f"base check: {len(untagged)} case(s) pass on the base text without the `{BASE_TAG}` tag. Each may "
+              "not discriminate: make it fail on the base, or tag it if the user keeps it as a regression guard.")
+    Path(a.out).write_text(json.dumps({"ok": ok, "passes_on_base": passes, "failed_on_base": fails,
+                                       "not_run": not_run}), encoding="utf-8")
+    return 0 if ok else 1
+
+
+def covered(a):
+    """0 when a passing line in the history (stdin) covers this tree, with a base check if needed."""
+    for l in sys.stdin.read().splitlines():
+        if not l.strip():
+            continue
+        r = json.loads(l)
+        if r.get("tree") == a.tree and r.get("passed") is True and (r.get("base_checked") or not a.need_base):
+            return 0
+    return 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -95,11 +185,33 @@ def main():
     r.add_argument("--ablation", required=True)
     r.add_argument("--skipped", default="")
     r.add_argument("--out", required=True)
+    r.add_argument("--base", default=None)
+    r.add_argument("--base-result", default=None)
     r.add_argument("results", nargs="+")
     t = sub.add_parser("trend")
     t.add_argument("skills", nargs="*")
+    c = sub.add_parser("changed-cases")
+    c.add_argument("--skill", required=True)
+    c.add_argument("--base", required=True)
+    b = sub.add_parser("base-check")
+    b.add_argument("--skill", required=True)
+    b.add_argument("--results", required=True)
+    b.add_argument("--out", required=True)
+    b.add_argument("cases", nargs="*")
+    v = sub.add_parser("covered")
+    v.add_argument("--tree", required=True)
+    v.add_argument("--need-base", action="store_true")
     a = ap.parse_args()
-    record(a) if a.cmd == "record" else trend(a)
+    if a.cmd == "record":
+        record(a)
+    elif a.cmd == "trend":
+        trend(a)
+    elif a.cmd == "changed-cases":
+        changed_cases(a)
+    elif a.cmd == "base-check":
+        sys.exit(base_check(a))
+    else:
+        sys.exit(covered(a))
 
 
 if __name__ == "__main__":
