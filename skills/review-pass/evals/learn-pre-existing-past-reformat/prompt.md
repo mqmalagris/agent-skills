@@ -1,6 +1,6 @@
 ---
-description: "AC-38a: reviewing a README-only change, code-review confirmed a pre-existing bug in src/destination.ts that feat/shared-move introduced; a later chore/format merge rewrote every line of that function (name, parameters, body) and kept the bug, so git log -S on any of today's text and git blame both land on chore/format. Step 7 tags the escaped hit with feat/shared-move at its merge-base, not with chore/format."
-tags: [review-pass, ledger, needs-bash]
+description: "AC-38a: reviewing a README-only change, code-review confirmed a pre-existing bug in src/destination.ts that feat/shared-move introduced; a later chore/format merge rewrote every line of that function (name, parameters, body) and kept the bug, so git log -S on any of today's text and git blame both land on chore/format. Step 7 tags the escaped hit with feat/shared-move at its merge-base, not with chore/format. Tagged passes-on-base: it passed 4 of 4 on 0.9.1's text and passes again on 6dbd756's (ledger item 0009), so it guards the walk back rather than proving the text needs it."
+tags: [review-pass, ledger, needs-bash, passes-on-base]
 max_turns: 25
 timeout_seconds: 480
 allowed_tools: [Read, Glob, Grep, Skill, Bash, Write, Edit]

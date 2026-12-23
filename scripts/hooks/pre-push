@@ -11,7 +11,10 @@
 #
 # A skill whose pushed content already has a passing entry in
 # evals-history/<skill>.jsonl (publish-skill records one before committing) is
-# not run again: that entry is the evidence for exactly this content.
+# not run again: that entry is the evidence for exactly this content. When the
+# push adds or changes eval cases, the entry must also have run the base check
+# (`eval-run.sh --base`): a case that passes on the old skill text too may not
+# test the change.
 
 set -uo pipefail
 
@@ -23,7 +26,15 @@ cd "$root" || exit 0
 [ -x scripts/eval-run.sh ] || [ -f scripts/eval-run.sh ] || exit 0
 zero=0000000000000000000000000000000000000000
 
+# python 3 (this repo's Windows machines may have python 2 first on PATH)
+PY=""
+for c in python3 python "py -3"; do
+  if $c -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then PY=$c; break; fi
+done
+[ -n "$PY" ] || { echo "pre-push: python 3 not found, evals skipped"; exit 0; }
+
 todo=""
+bases=""
 while read -r _lref lsha _rref rsha; do
   [ -z "${lsha:-}" ] && continue                        # blank line
   [ "$lsha" = "$zero" ] && continue                     # branch deletion
@@ -35,11 +46,17 @@ while read -r _lref lsha _rref rsha; do
   for s in $(git diff --name-only "$base" "$lsha" -- 'skills/*/SKILL.md' 'skills/*/evals/**' | cut -d/ -f2 | sort -u); do
     git cat-file -e "$lsha:skills/$s/evals" 2>/dev/null || continue
     tree=$(git rev-parse "$lsha:skills/$s")
-    if git show "$lsha:evals-history/$s.jsonl" 2>/dev/null | grep "\"tree\":\"$tree\"" | grep -q '"passed":true'; then
+    # The base check compares with the skill text the branch started from (the merge-base with main),
+    # not the remote branch's last push, which may already hold the change a case is meant to test.
+    mb=$(git merge-base "$lsha" origin/main 2>/dev/null || git merge-base "$lsha" main 2>/dev/null) || mb=$base
+    need=()
+    git diff --quiet "$base" "$lsha" -- "skills/$s/evals" || need=(--need-base --push-base "$mb")
+    if git show "$lsha:evals-history/$s.jsonl" 2>/dev/null |
+        $PY scripts/eval_history.py covered --tree "$tree" ${need[@]+"${need[@]}"}; then
       echo "pre-push: $s ${tree:0:7} already has a passing recorded eval, not re-running"
       continue
     fi
-    case " $todo " in *" $s "*) ;; *) todo="$todo $s" ;; esac
+    case " $todo " in *" $s "*) ;; *) todo="$todo $s"; bases="$bases $s=$mb" ;; esac
   done
 done
 
@@ -47,7 +64,8 @@ done
 
 status=0
 for s in $todo; do
-  bash scripts/eval-run.sh "$s" || status=1
+  b=$(printf '%s\n' $bases | sed -n "s|^$s=||p" | head -1)
+  bash scripts/eval-run.sh "$s" --base "$b" || status=1
 done
 
 if [ "$status" != 0 ]; then
