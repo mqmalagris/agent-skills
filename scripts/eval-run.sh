@@ -113,7 +113,7 @@ if [ "${#cases[@]}" -gt 0 ]; then
   printf '%s\n' "${cases[@]}" |
     xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$runs" "$ablation" "$sandbox" "$out" || status=1
 fi
-for c in "${skipped[@]}"; do
+for c in ${skipped[@]+"${skipped[@]}"}; do
   echo "  skip  $c   (needs-bash: no OS sandbox on native Windows; run under WSL2/Linux)"
 done
 
@@ -127,20 +127,22 @@ if [ -n "$base" ]; then
     echo "eval-run: base check skipped: $skill doesn't exist at ${base:0:8}"
     printf '{"ok": true, "passes_on_base": [], "note": "skill new since base"}' > "$bdir/_base.json"
   else
-    mapfile -t changed < <($PY scripts/eval_history.py changed-cases --skill "$skill" --base "$base")
+    changed_out=$($PY scripts/eval_history.py changed-cases --skill "$skill" --base "$base") ||
+      { echo "eval-run: couldn't list the cases changed since ${base:0:8}" >&2; exit 2; }
     bcases=()
     bskipped=()
-    for c in "${changed[@]}"; do
+    while IFS= read -r c; do
+      [ -n "$c" ] || continue
       if grep -qE '^tags:.*needs-bash' "skills/$skill/evals/$c/prompt.md" && [ "$sandbox" = 0 ]; then
         bskipped+=("$c")
       else
         bcases+=("$c")
       fi
-    done
+    done <<< "$changed_out"
     echo "eval-run: base check at ${base:0:8}: ${#bcases[@]} added or changed case(s)"
     if [ "${#bskipped[@]}" -gt 0 ]; then
+      # Not run here, so the base check fails: a record made here can't claim a base check it skipped.
       echo "eval-run: base check can't run ${bskipped[*]} here (needs-bash); run it under WSL2/Linux" >&2
-      status=1
     fi
     if [ "${#bcases[@]}" -gt 0 ]; then
       # The skill folder as it was at $base, with this tree's copy of each changed case dropped in.
@@ -155,7 +157,7 @@ if [ -n "$base" ]; then
       rm -rf "$btmp"
     fi
     $PY scripts/eval_history.py base-check --skill "$skill" --results "$bdir" --out "$bdir/_base.json" \
-      "${bcases[@]}" || status=1
+      --not-run ${bskipped[@]+"${bskipped[@]}"} -- ${bcases[@]+"${bcases[@]}"} || status=1
   fi
   base_args=(--base "$base" --base-result "$bdir/_base.json")
   [ "$base_only" = 1 ] && echo "eval-run: base result -> $bdir/_base.json"
@@ -164,7 +166,7 @@ fi
 if [ "$record" = 1 ] && [ "${#cases[@]}" -gt 0 ]; then
   mkdir -p evals-history
   $PY scripts/eval_history.py record --skill "$skill" --tree "$tree" --runs "$runs" \
-    --ablation "$ablation" --skipped "${skipped[*]:-}" --out "evals-history/$skill.jsonl" "${base_args[@]}" \
+    --ablation "$ablation" --skipped "${skipped[*]:-}" --out "evals-history/$skill.jsonl" ${base_args[@]+"${base_args[@]}"} \
     "$out"/*.json && echo "eval-run: recorded -> evals-history/$skill.jsonl"
 fi
 

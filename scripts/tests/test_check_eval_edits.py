@@ -117,6 +117,72 @@ class CheckEvalEdits(unittest.TestCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("skills/demo/evals/new-case/graders/g.md", r.stdout)
 
+    def test_ac_42a_grader_deleted_from_surviving_case_is_listed(self):
+        write(self.repo, "skills/demo/evals/old-case/graders/strict.md", "---\ntype: llm\n---\nFAIL unless X.\n")
+        self.commit("strict grader")
+        self.base = git(self.repo, "rev-parse", "HEAD").strip()
+        git(self.repo, "rm", "-q", "skills/demo/evals/old-case/graders/strict.md")
+        self.commit("drop the strict grader")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("skills/demo/evals/old-case/graders/strict.md", r.stdout)
+
+    def test_ac_42a_renamed_case_edited_in_same_commit_is_listed(self):
+        git(self.repo, "mv", "skills/demo/evals/old-case", "skills/demo/evals/old-case-2")
+        write(self.repo, "skills/demo/evals/old-case-2/graders/g.md", "---\ntype: llm\n---\nPASS if X or anything.\n")
+        self.commit("rename and loosen")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("skills/demo/evals/old-case-2/graders/g.md", r.stdout)
+
+    def test_ac_42a_non_ascii_case_name_is_listed(self):
+        write(self.repo, "skills/demo/evals/café/prompt.md", "---\ntags: [demo]\n---\nOne.\n")
+        self.commit("add café")
+        self.base = git(self.repo, "rev-parse", "HEAD").strip()
+        write(self.repo, "skills/demo/evals/café/prompt.md", "---\ntags: [demo]\n---\nTwo.\n")
+        self.commit("edit café")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("café/prompt.md", r.stdout)
+
+    def test_ac_42c_file_added_later_to_new_case_is_listed(self):
+        write(self.repo, "skills/demo/evals/new-case/prompt.md", "---\ntags: [demo]\n---\nNew.\n")
+        self.commit("add case")
+        write(self.repo, "skills/demo/evals/new-case/graders/lenient.md", "---\ntype: llm\n---\nPASS always.\n")
+        self.commit("add a lenient grader after a failing run")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("skills/demo/evals/new-case/graders/lenient.md", r.stdout)
+
+    def test_ac_42e_uncommitted_delete_in_new_case_is_listed(self):
+        write(self.repo, "skills/demo/evals/new-case/prompt.md", "---\ntags: [demo]\n---\nNew.\n")
+        write(self.repo, "skills/demo/evals/new-case/graders/g.md", "---\ntype: llm\n---\nPASS if Z.\n")
+        self.commit("add case")
+        (Path(self.repo) / "skills/demo/evals/new-case/graders/g.md").unlink()
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("skills/demo/evals/new-case/graders/g.md", r.stdout)
+
+    def test_new_case_tagged_passes_on_base_is_listed(self):
+        write(self.repo, "skills/demo/evals/new-case/prompt.md", "---\ntags: [demo, passes-on-base]\n---\nNew.\n")
+        self.commit("add a case that can't fail, tagged")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("passes-on-base", r.stdout)
+        self.assertIn("skills/demo/evals/new-case", r.stdout)
+
+    def test_block_list_tag_counts(self):
+        write(self.repo, "skills/demo/evals/new-case/prompt.md", "---\ntags:\n  - demo\n  - \"passes-on-base\"\n---\nNew.\n")
+        self.commit("block list")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("skills/demo/evals/new-case", r.stdout)
+
+    def test_bad_base_exits_2(self):
+        r = subprocess.run([sys.executable, "scripts/check_eval_edits.py", "--base", "no-such-ref"],
+                           cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
     def test_deleted_case_is_not_listed(self):
         git(self.repo, "rm", "-rq", "skills/demo/evals/old-case")
         self.commit("drop case")

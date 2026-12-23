@@ -46,13 +46,17 @@ while read -r _lref lsha _rref rsha; do
   for s in $(git diff --name-only "$base" "$lsha" -- 'skills/*/SKILL.md' 'skills/*/evals/**' | cut -d/ -f2 | sort -u); do
     git cat-file -e "$lsha:skills/$s/evals" 2>/dev/null || continue
     tree=$(git rev-parse "$lsha:skills/$s")
+    # The base check compares with the skill text the branch started from (the merge-base with main),
+    # not the remote branch's last push, which may already hold the change a case is meant to test.
+    mb=$(git merge-base "$lsha" origin/main 2>/dev/null || git merge-base "$lsha" main 2>/dev/null) || mb=$base
     need=()
-    git diff --name-only "$base" "$lsha" -- "skills/$s/evals" | grep -q . && need=(--need-base)
-    if git show "$lsha:evals-history/$s.jsonl" 2>/dev/null | $PY scripts/eval_history.py covered --tree "$tree" "${need[@]}"; then
+    git diff --quiet "$base" "$lsha" -- "skills/$s/evals" || need=(--need-base --push-base "$mb")
+    if git show "$lsha:evals-history/$s.jsonl" 2>/dev/null |
+        $PY scripts/eval_history.py covered --tree "$tree" ${need[@]+"${need[@]}"}; then
       echo "pre-push: $s ${tree:0:7} already has a passing recorded eval, not re-running"
       continue
     fi
-    case " $todo " in *" $s "*) ;; *) todo="$todo $s"; bases="$bases $s=$base" ;; esac
+    case " $todo " in *" $s "*) ;; *) todo="$todo $s"; bases="$bases $s=$mb" ;; esac
   done
 done
 

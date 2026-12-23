@@ -73,7 +73,7 @@ def record(a):
     if a.base_result:
         b = json.loads(Path(a.base_result).read_text(encoding="utf-8"))
         line.update({
-            "base": a.base,
+            "base": git("rev-parse", "--verify", "--quiet", a.base + "^{commit}").strip(),
             "base_checked": True,
             "passes_on_base": b.get("passes_on_base", []),
             **({"base_note": b["note"]} if b.get("note") else {}),
@@ -103,18 +103,20 @@ def trend(a):
                   f"{r['mean_with']:>5.2f} {d:>6}  {'yes' if r['passed'] else 'NO ':<4}  {', '.join(low) or '-'}{skip}")
 
 
-def git(*args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True)
-    if r.returncode != 0:
-        sys.exit(f"eval_history: git {' '.join(args)}: {r.stderr.strip()}")
+def git(*args, check=True):
+    r = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if check and r.returncode != 0:
+        print(f"eval_history: git {' '.join(args)}: {r.stderr.strip()}", file=sys.stderr)
+        sys.exit(2)
     return r.stdout
 
 
 def changed_cases(a):
-    """Cases of the skill that still exist and have any file added or changed since the base."""
+    """Cases of the skill that still exist and have any file added, changed or deleted since the base."""
     evals = f"skills/{a.skill}/evals/"
-    paths = git("diff", "--name-only", "--diff-filter=d", a.base, "--", evals).split("\n")
-    paths += git("ls-files", "--others", "--exclude-standard", "--", evals).split("\n")
+    paths = git("diff", "--name-only", "-z", a.base, "--", evals).split("\0")
+    paths += git("ls-files", "--others", "--exclude-standard", "-z", "--", evals).split("\0")
     cases = set()
     for p in filter(None, paths):
         name = p[len(evals):].split("/")[0]
@@ -124,16 +126,26 @@ def changed_cases(a):
         print(c)
 
 
-def has_base_tag(prompt):
-    """True when the prompt's frontmatter `tags:` list names the passes-on-base tag."""
-    text = prompt.read_text(encoding="utf-8") if prompt.is_file() else ""
+def tags(text):
+    """The prompt frontmatter's `tags:` entries, flow (`[a, b]`) or block (`- a`) style, unquoted.
+    check_eval_edits.py reads the field the same way."""
     m = re.search(r"^tags:\s*\[([^\]]*)\]", text, re.M)
-    return bool(m) and BASE_TAG in [t.strip() for t in m.group(1).split(",")]
+    if m:
+        items = m.group(1).split(",")
+    else:
+        m = re.search(r"^tags:\s*\n((?:\s+-\s*.*\n?)+)", text, re.M)
+        items = re.findall(r"-\s*(.*)", m.group(1)) if m else []
+    return {i.strip().strip("\"'") for i in items if i.strip()}
+
+
+def has_base_tag(prompt):
+    """True when the prompt's frontmatter `tags:` names the passes-on-base tag."""
+    return prompt.is_file() and BASE_TAG in tags(prompt.read_text(encoding="utf-8"))
 
 
 def base_check(a):
     """Each case ran once on the base skill text: one that passes there needs the passes-on-base tag."""
-    passes, fails, untagged, not_run = [], [], [], []
+    passes, fails, untagged, not_run = [], [], [], list(a.not_run)
     for case in a.cases:
         f = Path(a.results) / f"{case}.json"
         arms = []
@@ -154,7 +166,7 @@ def base_check(a):
     for c in passes:
         print(f"  passes on base {c}" + ("   needs the `passes-on-base` tag" if c in untagged else "   (tagged)"))
     for c in not_run:
-        print(f"  not run        {c}   (no result, or an error on the base run)")
+        print(f"  not run        {c}   (skipped here, no result, or an error on the base run)")
     ok = not untagged and not not_run
     if untagged:
         print(f"base check: {len(untagged)} case(s) pass on the base text without the `{BASE_TAG}` tag. Each may "
@@ -165,12 +177,22 @@ def base_check(a):
 
 
 def covered(a):
-    """0 when a passing line in the history (stdin) covers this tree, with a base check if needed."""
+    """0 when a passing line in the history (stdin) covers this tree. With --need-base, the line must
+    also have run the base check against a base that reaches back to --push-base: a check against a
+    later commit (say the branch's own HEAD) compares the change with itself."""
     for l in sys.stdin.read().splitlines():
         if not l.strip():
             continue
         r = json.loads(l)
-        if r.get("tree") == a.tree and r.get("passed") is True and (r.get("base_checked") or not a.need_base):
+        if r.get("tree") != a.tree or r.get("passed") is not True:
+            continue
+        if not a.need_base:
+            return 0
+        if not r.get("base_checked") or not r.get("base"):
+            continue
+        anc = subprocess.run(["git", "merge-base", "--is-ancestor", r["base"], a.push_base],
+                             capture_output=True).returncode
+        if anc == 0:
             return 0
     return 1
 
@@ -197,10 +219,12 @@ def main():
     b.add_argument("--skill", required=True)
     b.add_argument("--results", required=True)
     b.add_argument("--out", required=True)
+    b.add_argument("--not-run", nargs="*", default=[], help="changed cases this machine couldn't run")
     b.add_argument("cases", nargs="*")
     v = sub.add_parser("covered")
     v.add_argument("--tree", required=True)
     v.add_argument("--need-base", action="store_true")
+    v.add_argument("--push-base", help="with --need-base: the base the pushed branch started from")
     a = ap.parse_args()
     if a.cmd == "record":
         record(a)
@@ -210,7 +234,9 @@ def main():
         changed_cases(a)
     elif a.cmd == "base-check":
         sys.exit(base_check(a))
-    else:
+    elif a.cmd == "covered":
+        if a.need_base and not a.push_base:
+            ap.error("covered --need-base needs --push-base")
         sys.exit(covered(a))
 
 

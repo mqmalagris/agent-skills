@@ -133,21 +133,70 @@ class EvalBase(unittest.TestCase):
         line = {"tree": "abc123", "passed": True, **extra}
         return json.dumps(line) + "\n"
 
-    def test_ac_43e_record_without_base_check_not_accepted_when_needed(self):
-        r = self.py("covered", "--tree", "abc123", "--need-base", stdin=self.hist())
-        self.assertEqual(r.returncode, 1)
+    def covered(self, stdin, need=True):
+        args = ["covered", "--tree", "abc123"] + (["--need-base", "--push-base", self.base] if need else [])
+        return self.py(*args, stdin=stdin)
 
-    def test_ac_43e_record_with_base_check_accepted(self):
-        r = self.py("covered", "--tree", "abc123", "--need-base", stdin=self.hist(base_checked=True))
-        self.assertEqual(r.returncode, 0)
+    def test_ac_43e_record_without_base_check_not_accepted_when_needed(self):
+        self.assertEqual(self.covered(self.hist()).returncode, 1)
+
+    def test_ac_43e_record_with_base_check_against_push_base_accepted(self):
+        self.assertEqual(self.covered(self.hist(base_checked=True, base=self.base)).returncode, 0)
+
+    def test_ac_43e_base_checked_against_a_later_commit_not_accepted(self):
+        write(self.repo, "skills/demo/SKILL.md", "# demo\n\nThe change.\n")
+        git(self.repo, "commit", "-qam", "the change")
+        head = git(self.repo, "rev-parse", "HEAD").strip()
+        self.assertEqual(self.covered(self.hist(base_checked=True, base=head)).returncode, 1)
 
     def test_ac_43e_record_without_base_check_fine_when_not_needed(self):
-        r = self.py("covered", "--tree", "abc123", stdin=self.hist())
-        self.assertEqual(r.returncode, 0)
+        self.assertEqual(self.covered(self.hist(), need=False).returncode, 0)
 
-    def test_ac_43e_failed_or_other_tree_not_accepted(self):
-        self.assertEqual(self.py("covered", "--tree", "abc123", stdin=json.dumps({"tree": "abc123", "passed": False}) + "\n").returncode, 1)
-        self.assertEqual(self.py("covered", "--tree", "zzz", stdin=self.hist(base_checked=True)).returncode, 1)
+    def test_ac_43e_failed_record_not_accepted(self):
+        line = json.dumps({"tree": "abc123", "passed": False, "base_checked": True, "base": self.base}) + "\n"
+        self.assertEqual(self.covered(line).returncode, 1)
+
+    def test_ac_43e_other_tree_not_accepted(self):
+        r = self.py("covered", "--tree", "zzz", "--need-base", "--push-base", self.base,
+                    stdin=self.hist(base_checked=True, base=self.base))
+        self.assertEqual(r.returncode, 1)
+
+    def test_cases_skipped_here_are_not_run_and_fail_the_check(self):
+        r = self.py("base-check", "--skill", "demo", "--results", str(self.results),
+                    "--out", str(self.results / "_base.json"), "--not-run", "changed")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertFalse(json.loads((self.results / "_base.json").read_text())["ok"])
+
+    def test_record_with_failed_base_check_is_not_passed(self):
+        (self.results / "_base.json").write_text(json.dumps({"ok": False, "passes_on_base": [], "not_run": ["changed"]}))
+        run = self.results / "run"
+        run.mkdir()
+        (run / "changed.json").write_text(json.dumps(result("changed", [1.0])))
+        hist = Path(self.repo) / "hist.jsonl"
+        self.py("record", "--skill", "demo", "--tree", "abc123", "--runs", "1", "--ablation", "none", "--out", str(hist),
+                "--base", "HEAD", "--base-result", str(self.results / "_base.json"), str(run / "changed.json"))
+        line = json.loads(hist.read_text().splitlines()[-1])
+        self.assertFalse(line["passed"])
+        self.assertEqual(line["base"], git(self.repo, "rev-parse", "HEAD").strip())
+
+    def test_score_at_threshold_counts_as_passing_on_base(self):
+        (self.results / "changed.json").write_text(json.dumps(result("changed", [0.8])))
+        self.assertEqual(self.base_check("changed").returncode, 1)
+
+    def test_block_list_tag_counts(self):
+        write(self.repo, "skills/demo/evals/changed/prompt.md", "---\ntags:\n  - demo\n  - 'passes-on-base'\n---\nChanged.\n")
+        (self.results / "changed.json").write_text(json.dumps(result("changed", [1.0])))
+        self.assertEqual(self.base_check("changed").returncode, 0)
+
+    def test_grader_deleted_from_surviving_case_makes_it_changed(self):
+        write(self.repo, "skills/demo/evals/changed/graders/strict.md", "---\ntype: llm\n---\nFAIL unless X.\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "strict")
+        base = git(self.repo, "rev-parse", "HEAD").strip()
+        git(self.repo, "rm", "-q", "skills/demo/evals/changed/graders/strict.md")
+        git(self.repo, "commit", "-qm", "drop it")
+        r = self.py("changed-cases", "--skill", "demo", "--base", base)
+        self.assertEqual(r.stdout.split(), ["changed"])
 
 
 if __name__ == "__main__":

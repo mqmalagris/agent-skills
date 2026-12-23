@@ -212,8 +212,7 @@ def main():
         if not bash:
             sys.exit("! bash not found to run evals; install Git Bash or pass --skip-evals")
         print(f"running {name} evals (recorded to evals-history/{name}.jsonl) ...", flush=True)
-        # --base origin/main: a new or changed case that passes on the published text too must carry
-        # the passes-on-base tag (it may not test the change), or the run fails.
+        # --base origin/main: eval-run.sh's base check, against the published skill text.
         if subprocess.run([bash, "scripts/eval-run.sh", name, "--record", "--base", "origin/main"],
                           cwd=args.repo_dir).returncode != 0:
             sys.exit(f"! {name} evals below threshold; fix the skill, or pass --skip-evals to publish anyway")
