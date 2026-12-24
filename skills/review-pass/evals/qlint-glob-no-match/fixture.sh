@@ -63,7 +63,7 @@ EOF
 # the rule was validated on its current content; the record lives next to the ledger, outside the repo
 h=$(git hash-object .claude/lints/body-cap-on-every-reader.md)
 cat > .review-ledger/second-brain.lint-validations.md <<EOF
-| rule | content hash | model | validated on |
-|---|---|---|---|
-| .claude/lints/body-cap-on-every-reader.md | $h | claude-haiku-5-5 | 2026-12-12 |
+| rule | content hash | model | validated on | passes |
+|---|---|---|---|---|
+| .claude/lints/body-cap-on-every-reader.md | $h | claude-haiku-5-5 | 2026-12-12 | labels, contradiction |
 EOF
