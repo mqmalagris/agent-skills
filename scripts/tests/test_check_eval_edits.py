@@ -185,5 +185,51 @@ class CheckEvalEdits(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+EXEMPT = 'WORKER_BRIEF_EXEMPT = {{\n{}}}\n'
+
+
+def exempt_file(**entries):
+    return EXEMPT.format("".join(f'    "{k}": "{v}",\n' for k, v in entries.items()))
+
+
+class WorkerBriefExemptEntries(unittest.TestCase):
+    """validate_repo.py's worker-brief exempt list turns its check off for a skill, and the
+    change under review can write it, so an entry added since the base waits on the user."""
+    setUp, tearDown = CheckEvalEdits.setUp, CheckEvalEdits.tearDown
+    commit, check = CheckEvalEdits.commit, CheckEvalEdits.check
+
+    def test_entry_added_since_the_base_is_listed(self):
+        write(self.repo, "scripts/validate_repo.py", exempt_file(demo="describes subagents and starts none"))
+        self.commit("exempt demo")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("demo", r.stdout)
+        self.assertIn("WORKER_BRIEF_EXEMPT", r.stdout)
+
+    def test_entry_already_at_the_base_is_not_listed(self):
+        git(self.repo, "switch", "-q", "main")
+        write(self.repo, "scripts/validate_repo.py", exempt_file(demo="describes subagents and starts none"))
+        self.commit("exempt demo on main")
+        self.base = git(self.repo, "rev-parse", "HEAD").strip()
+        git(self.repo, "switch", "-q", "-C", "feat/x")
+        write(self.repo, "scripts/validate_repo.py",
+              exempt_file(demo="mentions subagents in its review notes and starts none"))
+        self.commit("reword the reason")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_uncommitted_entry_is_listed(self):
+        write(self.repo, "scripts/validate_repo.py", exempt_file(demo="describes subagents and starts none"))
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("demo", r.stdout)
+
+    def test_unreadable_list_is_not_checked(self):
+        write(self.repo, "scripts/validate_repo.py", "WORKER_BRIEF_EXEMPT = dict(demo=REASON)\n")
+        self.commit("exempt list built at runtime")
+        r = self.check()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
