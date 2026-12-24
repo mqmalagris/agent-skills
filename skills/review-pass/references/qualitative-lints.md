@@ -61,7 +61,7 @@ Which rules were validated, on what content, with which model, is kept next to t
 | .claude/lints/plan-row-matches-test.md | <hash of the copy that ran> | <model id> | 2026-12-12 |
 ```
 
-A rule needs validating when no line matches its path and the hash of the copy that runs (`git hash-object <file>` for a rule as it stands), which covers a new rule and any edit to one that runs (outside the diff, a client rule edited by hand included; in the diff, once its edited copy runs), or when that line's model differs from the model id the judge reports. That judge runs on the rule's own judge model, so a rule is always validated on the model it's judged on. Which copy of a rule the diff edits gets validated and judged, and when, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call. Step 7 writes the line for each rule found sound ([ledger.md](ledger.md)), replacing the rule's older line.
+A rule needs validating when no line matches its path and the hash of the copy that runs (`git hash-object <file>` for a rule the default working-tree target leaves as it is), which covers a new rule and any edit to one that runs (outside the diff, a client rule edited by hand included; in the diff, once its edited copy runs), or when that line's model differs from the model id the judge reports. That judge runs on the rule's own judge model, so a rule is always validated on the model it's judged on. Which copy of a rule the diff edits gets validated and judged, and when, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call. Step 7 writes the line for each rule found sound whose copy stage-0.md says gets one ([ledger.md](ledger.md)), replacing the rule's older line.
 
 ## Running
 
@@ -76,7 +76,7 @@ Stage 0 runs the qualitative lints after the deterministic commands, at every de
 
 One judge gets the rule's **Rule** and **Why**, and its examples numbered and stripped of their headings, so it can't copy the expected verdicts. It judges each one PASS or FAIL. Compare with the headings:
 
-- **All correct**: the rule is sound, and step 7 records it in the validation record. Then judge the diff.
+- **All correct**: the rule is sound, and step 7 records it in the validation record when stage-0.md's [copy rule](stage-0.md#changes-to-stage-0s-own-inputs) gives its copy a line. Then judge the diff, once that copy may run on it.
 - **Any wrong**: the rule is broken. Report which example came out wrong and how (`broken: near-miss example 3 judged FAIL, expected PASS`), record nothing, and don't run it on the diff.
 
 ## In the verdict
