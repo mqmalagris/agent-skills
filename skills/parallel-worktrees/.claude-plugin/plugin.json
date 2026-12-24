@@ -1,6 +1,6 @@
 {
   "name": "parallel-worktrees",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Playbook for parallel work across git worktrees: go/no-go, file partitioning, isolation mechanism, integration and cleanup. Works with or without formal planning docs.",
   "author": {
     "name": "Matheus Malagris",

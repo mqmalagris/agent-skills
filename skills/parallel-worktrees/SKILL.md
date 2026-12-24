@@ -40,7 +40,7 @@ Prefer the harness helpers: they clean up automatically and keep the worktree un
 
 ## Rung 3: dispatch
 
-Each slice runs on its **own branch off the same base**. Give each subagent: its slice's file set, the base branch, an instruction to commit its own work, and an explicit "do not touch files outside your set."
+Each slice runs on its **own branch off the same base**. Give each subagent: its slice's file set, the base branch, an instruction to commit its own work, and an explicit "do not touch files outside your set." Every brief opens with the pointer line to [worker.md](../dev-flow/worker.md), as its last section says; when that file isn't there, send the briefs without it and say `worker.md not found` once in your report. dev-flow's code stage starts its subagents through this section.
 
 Dispatch all slices in **one message** (multiple Agent tool calls in a single turn) so they run concurrently, not one after another.
 

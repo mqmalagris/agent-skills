@@ -28,7 +28,7 @@ Leave lockfiles out. A binary file (`-` in numstat) counts as a file with no lin
 - **At most 3 files and 50 lines:** spawn one subagent that runs all seven checks in order, each against its own inputs below, and returns the seven lines.
 - **Anything larger:** spawn seven, one per check, in parallel.
 
-Under the report's title, say which: `Subagents: 1 (N files, M lines)` or `Subagents: 7 (N files, M lines)`.
+Under the report's title, say which: `Subagents: 1 (N files, M lines)` or `Subagents: 7 (N files, M lines)`, followed by `, worker.md not found` when the briefs went without their pointer line (Step 2).
 
 ## Step 1: Gather inputs (main agent)
 
@@ -52,7 +52,7 @@ If no plan is findable, say so explicitly and skip Checks 1-2 in the subagent br
 
 ## Step 2: Dispatch the subagents
 
-Spawn them with `model: "sonnet"`, seven at once or one, per **Seven subagents or one**. Each check receives the relevant slice of inputs (below) and returns findings as `Check N · [name]: ✓ clean | ⚠ [finding] | ✗ [blocking finding]`.
+Spawn them with `model: "sonnet"`, seven at once or one, per **Seven subagents or one**. Every brief opens with the pointer line to [worker.md](../dev-flow/worker.md), as its last section says; when that file isn't there, send the briefs without it, and the report's `Subagents:` line says so (Seven subagents or one). Each check receives the relevant slice of inputs (below) and returns findings as `Check N · [name]: ✓ clean | ⚠ [finding] | ✗ [blocking finding]`.
 
 ---
 
@@ -176,7 +176,7 @@ Merge the seven check reports, in this format:
 
 ```
 Implementation review, [commit subject or staged file summary]
-Subagents: [1 or 7] ([N files, M lines])
+Subagents: [1 or 7] ([N files, M lines])[, worker.md not found]
 
 Check 1 · Plan gaps
   ✓ All phase items present  |  ✗ Gap: [item], [present/partial/absent]
