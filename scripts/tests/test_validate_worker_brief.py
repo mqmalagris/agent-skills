@@ -17,13 +17,16 @@ import validate_repo  # noqa: E402
 class WorkerBriefCheck(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="worker-brief-"))
+        self.worker = self.root / "dev-flow" / "worker.md"
+        self.worker.parent.mkdir(parents=True)
+        self.worker.write_text("# worker.md\n", encoding="utf-8")
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def skill(self, name, body, extra=None):
         d = self.root / name
-        d.mkdir(parents=True)
+        d.mkdir(parents=True, exist_ok=True)
         (d / "SKILL.md").write_text(f"---\nname: {name}\n---\n\n{body}\n", encoding="utf-8")
         for rel, text in (extra or {}).items():
             p = d / rel
@@ -75,9 +78,41 @@ class WorkerBriefCheck(unittest.TestCase):
         d = self.skill("fan-out", "Spawn one Agent per file; see worker.md somewhere.")
         self.assertEqual(len(self.run_check(d)), 1)
 
+    def test_agent_tool_wording_counts(self):
+        d = self.skill("fan-out", "Start the checks with the agent tool, one per file.")
+        self.assertEqual(len(self.run_check(d)), 1)
+
+    def test_link_from_a_reference_file_resolves_from_that_file(self):
+        d = self.skill("fan-out", "See the reference.",
+                       {"references/run.md": "Spawn one Agent per surface; briefs point to "
+                                             "[worker.md](../../dev-flow/worker.md)."})
+        self.assertEqual(self.run_check(d), [])
+
+    def test_dead_link_from_a_nested_file_fails(self):
+        # ../dev-flow/worker.md from references/ lands in fan-out/dev-flow/, which isn't there
+        d = self.skill("fan-out", "See the reference.",
+                       {"references/run.md": "Spawn one Agent per surface; briefs point to "
+                                             "[worker.md](../dev-flow/worker.md)."})
+        self.assertEqual(len(self.run_check(d)), 1)
+
+    def test_link_to_a_missing_worker_md_fails(self):
+        self.worker.unlink()
+        d = self.skill("fan-out", "Spawn one Agent per file; [worker.md](../dev-flow/worker.md).")
+        self.assertEqual(len(self.run_check(d)), 1)
+
+    def test_link_with_an_anchor_counts(self):
+        d = self.skill("fan-out", "Spawn one Agent per file; see [its last section]"
+                                  "(../dev-flow/worker.md#for-the-agent-that-starts-subagents).")
+        self.assertEqual(self.run_check(d), [])
+
     def test_repo_exempt_list_gives_a_reason_per_entry(self):
         for name, reason in validate_repo.WORKER_BRIEF_EXEMPT.items():
-            self.assertTrue(reason.strip(), f"{name} has no reason")
+            self.assertGreaterEqual(len(reason.split()), 4, f"{name} needs a reason, not a word")
+
+    def test_repo_exempt_list_names_real_skills_only(self):
+        skills = validate_repo.ROOT / "skills"
+        for name in validate_repo.WORKER_BRIEF_EXEMPT:
+            self.assertTrue((skills / name / "SKILL.md").exists(), f"{name} is not a skill here")
 
 
 if __name__ == "__main__":

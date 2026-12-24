@@ -28,7 +28,7 @@ WORKER_BRIEF_EXEMPT = {
     "code-craft": "its review guidance mentions subagents; it starts none",
     "security-audit": "runs inside implementation-review's Check 7 subagent; starts none itself",
     "sentinel": "describes what a scan files; starts no subagent",
-    "seo": "a vendored reference mentions spawning; the skill starts none",
+    "seo": "adapted third-party audit: its steps have the agent adopt each specialist role itself, and only its sub-skill notes mention subagent delegation",
     "testing-philosophy": "states rules subagents apply; starts none",
 }
 
@@ -90,19 +90,27 @@ def check_eval_tags(skill_dir, name, problems):
                 problems.append(f"{name}: evals/{p.parent.name} tag '{t}' is not boundary:AC-<n>")
 
 
+WORKER_LINK = re.compile(r"\]\(([^)\s#]*worker\.md)(?:#[^)\s]*)?\)")
+
+
 def check_worker_brief(skill_dir, name, problems, exempt=None):
-    """A skill whose .md text (outside evals/) says it starts subagents must link
-    ../dev-flow/worker.md (dev-flow itself: worker.md), unless `exempt` names it."""
+    """A skill whose .md text (outside evals/) says it starts subagents must link dev-flow's
+    worker.md, unless `exempt` names it. A link counts when, resolved from the file that
+    holds it, it lands on an existing <skills dir>/dev-flow/worker.md."""
     exempt = WORKER_BRIEF_EXEMPT if exempt is None else exempt
     if name in exempt:
         return
-    texts = [p.read_text(encoding="utf-8") for p in sorted(Path(skill_dir).rglob("*.md"))
-             if "evals" not in p.relative_to(skill_dir).parts]
-    if not any(STARTS_SUBAGENTS.search(t) for t in texts):
+    skill_dir = Path(skill_dir)
+    files = {p: p.read_text(encoding="utf-8") for p in sorted(skill_dir.rglob("*.md"))
+             if "evals" not in p.relative_to(skill_dir).parts}
+    if not any(STARTS_SUBAGENTS.search(t) for t in files.values()):
         return
-    target = "worker.md" if name == "dev-flow" else "../dev-flow/worker.md"
-    if not any(f"]({target})" in t for t in texts):
-        problems.append(f"{name}: starts subagents but doesn't link {target} "
+    worker = (skill_dir.parent / "dev-flow" / "worker.md").resolve()
+    linked = worker.is_file() and any(
+        (p.parent / link).resolve() == worker
+        for p, t in files.items() for link in WORKER_LINK.findall(t))
+    if not linked:
+        problems.append(f"{name}: starts subagents but no link resolves to dev-flow/worker.md "
                         "(add the pointer line, or an exempt entry with its reason)")
 
 

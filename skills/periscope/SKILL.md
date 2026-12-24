@@ -153,8 +153,7 @@ unanswered, or a reopened thread.
 One **read-only** sweep subagent per configured surface, all dispatched at once. Each is told its
 `kind`, its scope, the enabled lenses for that surface, the `role.level` question, and the domain
 keywords. It hunts only the signals for its lenses. Every brief opens with the pointer line to
-[worker.md](../dev-flow/worker.md), as its last section says; when that file isn't there, send the
-briefs without it and say `worker.md not found` once in the report.
+[worker.md](../dev-flow/worker.md), as its last section says.
 
 Sweeps return **raw findings only**: location, link, participants, a 2-4 sentence summary, which lens
 and signal matched, and the specific gap the user could fill. No scoring in the sweep.

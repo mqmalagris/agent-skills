@@ -52,7 +52,7 @@ If no plan is findable, say so explicitly and skip Checks 1-2 in the subagent br
 
 ## Step 2: Dispatch the subagents
 
-Spawn them with `model: "sonnet"`, seven at once or one, per **Seven subagents or one**. Every brief opens with the pointer line to [worker.md](../dev-flow/worker.md), as its last section says; when that file isn't there, send the briefs without it, and the report's `Subagents:` line says so (Seven subagents or one). Each check receives the relevant slice of inputs (below) and returns findings as `Check N · [name]: ✓ clean | ⚠ [finding] | ✗ [blocking finding]`.
+Spawn them with `model: "sonnet"`, seven at once or one, per **Seven subagents or one**. Every brief opens with the pointer line to [worker.md](../dev-flow/worker.md), as its last section says; when that section sends them without it, the report's `Subagents:` line says so (Seven subagents or one). Each check receives the relevant slice of inputs (below) and returns findings as `Check N · [name]: ✓ clean | ⚠ [finding] | ✗ [blocking finding]`.
 
 ---
 

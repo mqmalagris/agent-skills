@@ -36,7 +36,7 @@ Read the code that the change touches before producing any number. Concretely, f
 - existing tests that will break or need a new case
 - a precedent in the codebase for the same pattern (it cuts rounds a lot)
 
-For a wide change, delegate this sweep to a search subagent and ask it for a file:line change list with a rough size per item. Its brief opens with the pointer line to [worker.md](../dev-flow/worker.md), as its last section says; when that file isn't there, send the brief without it and say `worker.md not found` once. You want the conclusion, not the file dumps.
+For a wide change, delegate this sweep to a search subagent and ask it for a file:line change list with a rough size per item. Its brief opens with the pointer line to [worker.md](../dev-flow/worker.md), as its last section says. You want the conclusion, not the file dumps.
 
 If you genuinely can't read the code (no access, no repo), say so up front, widen the range, and label the number **unverified**. Never present an ungrounded number as if it were grounded; the person will quote it.
 
