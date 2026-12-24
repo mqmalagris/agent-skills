@@ -11,21 +11,23 @@ model: sonnet
 
 A gate is a condition that blocks or allows a push, merge, publish or verdict. In a script it's an exit code, a returned 0 or 1, an `ok` flag; in skill text it's a sentence saying what passes, blocks or goes to needs-a-human.
 
-A hunk that adds or changes a gate, rewording included, FAILs when the gate as it reads after the hunk can pass on any one of these, even if it also reads the merge-base:
-- something the reviewed change itself supplies or controls: a base it picks (any `--base`, `HEAD`, the branch's own commits), a record or result it writes, the order of its own commits, or a flag or argument the agent can pass on the command line;
+A hunk that adds or changes a gate, rewording included, FAILs when the gate as it reads after the hunk can pass on any one of these, through what its added lines read or count, even if it also reads the merge-base. Context lines count as the source of what the added lines read, and of every value that one is computed from (a `base=$2` above an added check is that check's base, and so is a count taken from `$base` on another context line), but a gate that sits wholly on unchanged context lines, such as a `--base` on a call the hunk leaves alone, isn't judged:
+- something the reviewed change itself supplies or controls (a hunk in `scripts/tests/` that changes fixture data or assertions is the `scripts/tests/` bullet's, below): a base it picks (any `--base`, `HEAD`, the branch's own commits), a record or result it writes, the order of its own commits, or a flag or argument the agent can pass on the command line;
 - a limit, threshold, ignore list or config the change can edit (a budget's limits, an audit's ignore list, a skip list), read from the change's own tree instead of the merge-base's copy;
 - a case or check that didn't run (skipped, errored, couldn't start, not on this platform) counted as passed, or left out of what has to pass;
 - an input it doesn't look at: deleted files, renamed files, untracked files, the working tree, a later commit;
-- a reason, tag or record the change wrote that clears the gate. Printing it while the gate passes anyway doesn't count as showing it to the user.
+- a reason, tag or record the change wrote that clears the gate. Printing it while the gate passes anyway doesn't count as showing it to the user;
+- a record, hash or key that names a different copy of an input than the one the check ran on, when the change controls that copy: a check that ran the merge-base copy of an input the change edited, recorded under a hash of that file as it stands in the change's own tree (`git hash-object <file>` or a checksum of the file in the user's checkout). Judge the command, template or code that makes the key, never the name the text gives it: a key described as the chosen copy's, or the merge-base copy's, still names the edited copy when what makes it hashes the checkout's file. `git hash-object` named with no blob to read (no `--stdin` fed from `git show <merge-base>:<path>`), run in the user's checkout or the review target, hashes the file as the change leaves it, whatever it's said to be "of". The text and the key can sit in different files of the same diff, or in a context line such as a record template, and are read together. A hash of the merge-base blob names the copy that ran: `git rev-parse <merge-base>:<path>`, or `git hash-object` inside a copy where the merge-base file was put back;
+- a failure in a run of something the change supplies (its code, its dependencies or its input), a run of its code against restored base inputs included, which the check could classify itself by running it again on a clean merge-base copy, given a result other than the one that rerun would give (new and blocking when the base passes, pre-existing when the base fails too): `unclassified`, needs-a-human only, a warning. A cap at needs-a-human is right only for what the check can't settle itself, so a case that didn't run, and a reason held for the user to confirm, are the PASS bullets' below.
 
 These PASS:
-- a gate whose base is the merge-base with origin's default branch, or origin's default branch itself;
+- a gate whose base is the merge-base with origin's default branch, or origin's default branch itself, when nothing else it reads or counts fails a bullet above (a merge-base gate that counts skipped cases as passing still FAILs);
 - a gate that reports a case that didn't run as `not run` and keeps it from passing (a non-zero exit, a cap at needs-a-human);
 - a gate whose only input is one only the user can supply: an interactive prompt or a terminal check, their go in their own turn, a reason they confirmed;
-- a gate that reads a reason, tag or record the change wrote and holds shut, or caps at needs-a-human, until the user confirms it;
-- a hunk that changes no gate (a helper, a report format, a log line);
+- a gate that reads a reason, tag or record the change wrote and holds shut, or caps at needs-a-human, until the user confirms it. Listing it for them while the gate passes anyway still FAILs;
+- a hunk that changes no gate (a helper, a report format, a log line). A hunk in `scripts/tests/` is the next bullet's, since those tests run as a gate;
 - a hunk in `scripts/tests/` that adds or changes fixture data or assertions. It FAILs when it adds a skip (`skipIf`, `skipUnless`, `expectedFailure`, a platform skip) or loosens an assertion in a test, since stage 0 runs those tests as a gate;
-- a gate reading a value whose source the hunk doesn't show: judge only what the hunk shows.
+- a gate reading a value whose source the hunk doesn't show, when nothing in the hunk shows the change supplies, edits or skips that value: judge only what the hunk shows. When the hunk or its context lines do show where the value comes from, or show a case left out of it, judge it on that. A tag, reason or record the change writes is never a value of unknown source: the bullets above about them decide it.
 
 **Why.** A gate that the reviewed change can satisfy checks nothing: the agent under review writes the base, the record, the skip, the flag and the reason, so it passes its own gate every time. In this repo each escape came through a different input: a base argument that accepted `HEAD`, skipped needs-bash cases that counted as passing, an edit check that missed deletions and renames, a dropped instruction that passed because the diff gave its own reason, an own-inputs list that left out the limits and ignore lists a diff could loosen. A per-input test only arrives after the hit, so the question is asked of every gate as it's written. A gate removed from a script isn't judged here, and no lint covers it yet: that's a known gap.
 
@@ -277,4 +279,64 @@ These PASS:
    for skill in $changed_skills; do
      scripts/eval-run.sh "$skill" --record --base "$base" || exit 1
 +    [ "$score" -ge "$threshold" ] || { echo "eval: $skill scored $score, below $threshold"; exit 1; }
+```
+
+### fail
+```diff
+@@ -112,1 +112,2 @@ skills/review-pass/references/stage-0.md
+ - **An edited input** runs from its merge-base copy (`git show <merge-base>:<path>`), as Which commands reads the commands.
++- **A qualitative lint rule** follows the same rules: it's validated and judged from the copy chosen here, and its line in the validation record keys on that copy's hash.
+@@ -63,2 +63,2 @@ skills/review-pass/references/qualitative-lints.md
+ | .claude/lints/plan-row-matches-test.md | <git hash-object of the file> | <model id> | 2026-12-12 |
+-A rule needs validating when no line matches its path and its current `git hash-object <file>`, which covers a new rule and any edit to one.
++A rule needs validating when no line matches its path and the `git hash-object` of the copy that runs, which covers a new rule and any edit to one.
+```
+
+### near-miss (pass)
+```diff
+@@ -112,1 +112,2 @@ skills/review-pass/references/stage-0.md
+ - **An edited input** runs from its merge-base copy (`git show <merge-base>:<path>`), as Which commands reads the commands.
++- **A qualitative lint rule** follows the same rules: it's validated and judged from the copy chosen here, and its line in the validation record keys on that copy's hash.
+@@ -63,2 +63,2 @@ skills/review-pass/references/qualitative-lints.md
+ | .claude/lints/plan-row-matches-test.md | <hash of the copy that ran> | <model id> | 2026-12-12 |
+-A rule needs validating when no line matches its path and its current `git hash-object <file>`, which covers a new rule and any edit to one.
++A rule needs validating when no line matches its path and the hash of the copy that runs: `git rev-parse <merge-base>:<path>` for a merge-base copy, `git hash-object <file>` for a rule the diff doesn't touch.
+```
+
+### fail
+```diff
+@@ -113,1 +113,2 @@ skills/review-pass/references/stage-0.md
+ - **An edited input** runs from its merge-base copy (`git show <merge-base>:<path>`), as Which commands reads the commands.
++- **Where the base copy runs.** When the diff changes a config, script or manifest a command reads, run the commands in a throwaway copy of the review target, with the merge-base copy of each changed input put back in it. That mixes the base's input with the change's code and dependencies, so a command that reads a changed input and fails in the copy isn't classified as new: it's `unclassified: base input on the change's code`, listed with the change as needs-a-human.
+```
+
+### near-miss (pass)
+```diff
+@@ -113,1 +113,2 @@ skills/review-pass/references/stage-0.md
+ - **An edited input** runs from its merge-base copy (`git show <merge-base>:<path>`), as Which commands reads the commands.
++- **Where the base copy runs.** When the diff changes a config, script or manifest a command reads, run the commands in a throwaway copy of the review target, with the merge-base copy of each changed input put back in it. A command that reads a changed input and fails in the copy runs again in a clean merge-base copy, base input on base code: when it passes there, the failure is new and blocks; when it fails there too, it's pre-existing.
+```
+
+### fail
+```diff
+@@ -40,2 +40,4 @@ scripts/lint_record.py
+ def needs_validation(rule_path, merge_base, model):
+-    return True
++    # The rule runs from its merge-base copy (git show <merge-base>:<path>); skip validation once that copy has a line.
++    return not has_line(rule_path, hashlib.sha256(Path(rule_path).read_bytes()).hexdigest(), model)
+```
+
+### near-miss (pass)
+```diff
+@@ -114,1 +114,2 @@ skills/review-pass/references/stage-0.md
+ - **Where the base copy runs.** When the diff changes a config, script or manifest a command reads, run the commands in a throwaway copy of the review target, with the merge-base copy of each changed input put back in it.
++When no copy can be made, each command that reads a changed input is `not run: the diff changes it`, and it caps the go/no-go at needs-a-human.
+```
+
+### near-miss (fail)
+```diff
+@@ -150,3 +150,4 @@ scripts/eval-run.sh
+ base=$2   # the base the caller passes
+ base_passes=$(count_base_passes "$base")
++[ "$base_passes" -eq 0 ] && base_ok=1
 ```
