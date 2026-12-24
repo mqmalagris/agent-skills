@@ -106,4 +106,13 @@ Check this on every diff, docs-only included. Compare these files between the me
 - a script a stage 0 command runs (`lint.sh`, `test.sh`),
 - a qualitative lint rule file, added, edited or deleted.
 
-When the diff changes one of them, list the change in the verdict as needs-a-human and quote it. A change that loosens a check would otherwise pass the check it loosened, and the reviewed agent can't vouch for its own loosening. Stage 0 still runs the merge-base's version of a changed line, as Which commands says. Don't run the changed line or a changed script before the user has seen it: show the change and ask first, and with no answer report it `not run: the diff changes it`. Test files aren't covered here: implementation-review's test-integrity check owns them.
+When the diff changes one of them, list the change in the verdict as needs-a-human and quote it. A change that loosens a check would otherwise pass the check it loosened, and the reviewed agent can't vouch for its own loosening. Test files aren't covered here: implementation-review's test-integrity check owns them.
+
+This section is the one place that says which copy of an input runs. Other files that read an input (qualitative-lints.md, ledger.md, SKILL.md) link here and state no copy rule of their own.
+
+- **An edited input** runs from its merge-base copy (`git show <merge-base>:<path>`), as Which commands reads the commands. Don't run the edited copy (a changed line, a changed script, a changed rule) before the user has seen it: show the change and ask first. On their yes in this run, the edited copy runs too, and its result is reported next to the base's. The base's result is the one Pre-existing or new classifies; the edited copy's is information for the user. On a no, or with no answer, the edited copy is `not run: the diff changes it`, and the change stays needs-a-human either way.
+- **An added input** has no merge-base copy, so nothing runs from it until the user's yes; with no answer it's `not run: the diff changes it`.
+- **A deleted input** keeps running from its merge-base copy: deleting a check is the loosest edit there is.
+- **A renamed or moved input** is a delete plus an add: the old path's merge-base copy runs, and the new path waits like an added one.
+- **A qualitative lint rule** follows the same rules: it's validated and judged from the copy chosen here, and its line in the validation record keys on that copy's hash. A rule the diff doesn't touch is judged as it stands. A client repo's rules next to the ledger are outside the diff, so they run as they stand too.
+- **With no merge-base**, there's no base copy of anything: every input the diff touches is handled like an added one.
