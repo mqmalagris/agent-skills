@@ -19,11 +19,16 @@ What this can't see: an edit folded into the commit that added a case (an
 amend or squash). eval-run.sh --base covers that: a new case that can't fail
 passes on the base text, and then needs the tag, which this lists.
 
+It also lists each skill added to validate_repo.py's WORKER_BRIEF_EXEMPT since
+<ref>, committed or not: an entry turns the worker-brief check off for that
+skill, with a reason the change wrote itself. A reworded reason isn't listed.
+
 Exits 1 when it lists anything, 0 otherwise, 2 when it couldn't check (a git
-error, or no base). Only the user can clear the list: the agent that made an
-edit can't vouch for it. <ref> defaults to the review base (review_base.py).
+error, no base, or an exempt list that isn't a plain dict literal). Only the
+user can clear the list: the agent that made an edit can't vouch for it. <ref>
+defaults to the review base (review_base.py).
 """
-import argparse, re, subprocess, sys
+import argparse, ast, re, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -75,6 +80,27 @@ def tags(text):
     return {i.strip().strip("\"'") for i in items if i.strip()}
 
 
+EXEMPT_FILE, EXEMPT_NAME = "scripts/validate_repo.py", "WORKER_BRIEF_EXEMPT"
+
+
+def exempt_names(source):
+    """The keys of the WORKER_BRIEF_EXEMPT dict literal in validate_repo.py's source; an empty
+    set when the file or the name isn't there. Exits 2 when the value isn't a dict literal."""
+    if not source:
+        return set()
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == EXEMPT_NAME for t in node.targets):
+            try:
+                value = ast.literal_eval(node.value)
+            except ValueError:
+                value = None
+            if not isinstance(value, dict):
+                print(f"check_eval_edits: {EXEMPT_FILE} {EXEMPT_NAME} isn't a plain dict literal", file=sys.stderr)
+                sys.exit(2)
+            return set(value)
+    return set()
+
+
 def default_base():
     try:
         return review_base("HEAD")
@@ -124,10 +150,15 @@ def main():
         if BASE_TAG not in tags(before):
             tagged.add(case)
 
+    head_list = Path(EXEMPT_FILE).read_text(encoding="utf-8") if Path(EXEMPT_FILE).is_file() else ""
+    base_list = git("show", f"{base}:{EXEMPT_FILE}", check=False).stdout
+    new_exempt = exempt_names(head_list) - exempt_names(base_list)
+
     sections = [
         (f"Eval files of cases that existed at {base[:8]}, changed since:", existing),
         ("Eval files of cases this branch added, changed after the commit that added the case:", added_later),
         (f"Cases that gained the `{BASE_TAG}` tag (they pass eval-run.sh's base check without failing on the old text):", tagged),
+        (f"Skills added to {EXEMPT_FILE} {EXEMPT_NAME} since {base[:8]} (each turns the worker-brief check off for that skill):", new_exempt),
     ]
     listed = False
     for title, items in sections:
@@ -137,7 +168,7 @@ def main():
             for p in sorted(items):
                 print(f"  {p}")
     if listed:
-        print("Each can turn a failing case green without the skill improving: the user confirms it.")
+        print("Each can turn a failing check green without the skill improving: the user confirms it.")
         return 1
     print(f"check_eval_edits: no eval input changed after it existed (base {base[:8]})")
     return 0
