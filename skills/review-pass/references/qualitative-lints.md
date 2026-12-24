@@ -70,22 +70,31 @@ Stage 0 runs the qualitative lints after the deterministic commands, at every de
 1. **Match.** List the review target's changed files with the target's own command: `git diff --name-only <merge-base>` plus `git ls-files --others --exclude-standard` for the default working-tree target, `git diff --cached --name-only <merge-base>` for `--staged`, `git diff --name-only <range>` for a commit range. Match each rule's `paths` against them; which rules there are is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call. A rule with no match gets the line `not run: no changes under <paths>`.
 2. **Validate** each matching rule whose path and hash have no line in the validation record, before judging it. Which copy of a rule runs, and so whose hash counts, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call.
 3. **Judge.** One judge per matching rule, all launched in parallel. The brief carries that copy of the rule file verbatim and only the matching hunks, from the same command limited to the matched files (an untracked file, for the default target, goes in whole, as added lines). Nothing from this session: no summary of the change, no hint of what to expect. After the model id line, one line per finding: `PASS`, or `FAIL <file>:<line>: <why>`, with the line number from the new side of the hunk.
-4. **Check the model.** When the judge's model id differs from the one on the rule's record line, validate the rule now, and use its verdict on the diff only if the rule comes out sound.
+4. **Check the model.** When the judge's model id differs from the one on the rule's record line, validate the rule now, and use its verdict on the diff only if the rule doesn't come out broken (Validating a rule says when it does).
 
 ## Validating a rule
 
 One judge gets the rule's **Rule** and **Why**, and its examples numbered and stripped of their headings, so it can't copy the expected verdicts. It judges each one PASS or FAIL. Compare with the headings:
 
-- **All correct**: the rule is sound, and step 7 records it in the validation record when stage-0.md's [copy rule](stage-0.md#changes-to-stage-0s-own-inputs) gives its copy a line. Then judge the diff, once that copy may run on it.
+- **All correct**: run the contradiction pass below, then judge the diff with the rule, once its copy may run on it. When the pass lists nothing, the rule is sound: step 7 records it in the validation record when stage-0.md's [copy rule](stage-0.md#changes-to-stage-0s-own-inputs) gives its copy a line. When it lists something, see **Findings** below.
 - **Any wrong**: the rule is broken. Report which example came out wrong and how (`broken: near-miss example 3 judged FAIL, expected PASS`), record nothing, and don't run it on the diff.
+
+**Contradiction pass.** Every time a rule validates, one more judge, on the same model, gets the rule and every example with its label. A rule unit is one top-level `- ` bullet of the Rule section, or one sentence when the Rule has no bullets. For each example the judge names the unit that decides the label, then reads every other unit literally, against that example, and lists each unit that, read literally, gives the opposite verdict (`near-miss (pass) example 4 is a FAIL under "a reason, tag or record the change wrote that clears the gate"`). If this judge errors, the pass is not run, so the rule isn't sound, and it's listed as not run below.
+
+**Findings.** A judge reads some units more literally than the author meant, so a listed pair isn't proof the rule is wrong. Each one goes to the user as needs-a-human, quoted. The rule still judges the diff, but it isn't sound and isn't recorded until the user has answered every finding, since the agent that wrote or ran the rule can't vouch that a finding is harmless:
+
+- **Confirmed**: the rule is broken. Its verdict on the diff is dropped, nothing is recorded, and the author fixes the label or the unit; the user confirms any label that changes.
+- **Dismissed**, every one: the rule is sound, and step 7 records it.
+- **No answer**: nothing is recorded, so the rule validates again on its next run.
 
 ## In the verdict
 
 - **FAIL** goes in as needing the user: rule id, file, line, why. It never blocks on its own, so it doesn't make the verdict fix-first; while it waits on the user, the go/no-go is needs-a-human, never ship. The user confirms or dismisses it, and a confirmed FAIL is a step 7 hit on the rule's `class`.
 - **PASS** gets one line per rule.
+- **A validation finding** (Findings, above) goes in as needing the user, quoted with the rule id, like a FAIL.
 - **Broken or not run** rules are listed with the reason. The class they guard went unchecked, so like any check that couldn't run they cap the go/no-go at needs-a-human.
 - **A rule file the diff adds, edits or deletes** is one of stage 0's own inputs, so it's quoted and flagged needs-a-human too ([stage-0.md](stage-0.md)).
 
 ## Cost
 
-One judge call per matching rule per run, plus one validation call when a rule is new, changed or due after a model change. Rules whose `paths` miss the diff cost nothing. A rule that names a stronger `model` pays that model's price on every run it matches, so name one only for a rule the default judge gets wrong.
+One judge call per matching rule per run, plus, when a rule is new, changed or due after a model change, its validation: one label-check call and one for the contradiction pass. Rules whose `paths` miss the diff cost nothing. A rule that names a stronger `model` pays that model's price on every run it matches, so name one only for a rule the default judge gets wrong.
