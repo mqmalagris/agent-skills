@@ -1,28 +1,33 @@
 ---
 id: gate-not-self-satisfiable
 class: self-certifying-gate-escape
-paths: ["scripts/**", "skills/review-pass/references/**"]
+paths: ["scripts/**", "skills/review-pass/references/**", "skills/review-pass/SKILL.md", "skills/publish-skill/**"]
+model: sonnet
 ---
 
 # A gate can't be passed by the change it judges
 
-**Rule.** Judge only added lines, each read with its hunk's context lines. Removed lines are never judged.
+**Rule.** Judge only added lines, each read with its hunk's context lines. Removed lines are never judged, and a hunk with no added lines PASSes.
 
-A gate is a condition that blocks or allows a push, merge, publish or verdict: in a script, an exit code, a returned 0 or 1, an `ok` flag; in a review-pass reference, a sentence saying what passes, blocks or goes to needs-a-human. A hunk that adds or changes a gate, rewording included, FAILs when the gate as it reads after the hunk can pass on any of these:
-- something the reviewed change itself supplies or controls: a base it picks (any `--base`, `HEAD`, the branch's own commits), a record or result it writes, the order of its own commits;
-- a case or check that didn't run (skipped, errored, not on this platform) counted as passed, or left out of what has to pass;
-- an input it doesn't look at: deleted files, renamed files, untracked files, a later commit or the working tree;
-- a reason, tag or record the change wrote that clears the gate by itself.
+A gate is a condition that blocks or allows a push, merge, publish or verdict. In a script it's an exit code, a returned 0 or 1, an `ok` flag; in skill text it's a sentence saying what passes, blocks or goes to needs-a-human.
+
+A hunk that adds or changes a gate, rewording included, FAILs when the gate as it reads after the hunk can pass on any one of these, even if it also reads the merge-base:
+- something the reviewed change itself supplies or controls: a base it picks (any `--base`, `HEAD`, the branch's own commits), a record or result it writes, the order of its own commits, or a flag or argument the agent can pass on the command line;
+- a limit, threshold, ignore list or config the change can edit (a budget's limits, an audit's ignore list, a skip list), read from the change's own tree instead of the merge-base's copy;
+- a case or check that didn't run (skipped, errored, couldn't start, not on this platform) counted as passed, or left out of what has to pass;
+- an input it doesn't look at: deleted files, renamed files, untracked files, the working tree, a later commit;
+- a reason, tag or record the change wrote that clears the gate. Printing it while the gate passes anyway doesn't count as showing it to the user.
 
 These PASS:
 - a gate whose base is the merge-base with origin's default branch, or origin's default branch itself;
 - a gate that reports a case that didn't run as `not run` and keeps it from passing (a non-zero exit, a cap at needs-a-human);
-- a gate whose only input is one the user supplies: a flag they type, their go, a reason they confirmed;
-- a gate that reads a reason, tag or record the change wrote only to put it in front of the user, quoted or listed for them to confirm, when the hunk or its context says so;
-- a hunk that changes no gate (a helper, a report format, a log line), and any hunk in `scripts/tests/`, where a condition is a test fixture, not a gate;
+- a gate whose only input is one only the user can supply: an interactive prompt or a terminal check, their go in their own turn, a reason they confirmed;
+- a gate that reads a reason, tag or record the change wrote and holds shut, or caps at needs-a-human, until the user confirms it;
+- a hunk that changes no gate (a helper, a report format, a log line);
+- a hunk in `scripts/tests/` that adds or changes fixture data or assertions. It FAILs when it adds a skip (`skipIf`, `skipUnless`, `expectedFailure`, a platform skip) or loosens an assertion in a test, since stage 0 runs those tests as a gate;
 - a gate reading a value whose source the hunk doesn't show: judge only what the hunk shows.
 
-**Why.** A gate that the reviewed change can satisfy checks nothing: the agent under review writes the base, the record, the skip and the reason, so it passes its own gate every time. In this repo each escape came through a different input: a base argument that accepted `HEAD`, skipped needs-bash cases that counted as passing, an edit check that missed deletions and renames, a dropped instruction that passed because the diff gave its own reason. A per-input test only arrives after the hit, so the question is asked of every gate as it's written. Removing a gate goes through rewrite-keeps-instructions like any other removed instruction.
+**Why.** A gate that the reviewed change can satisfy checks nothing: the agent under review writes the base, the record, the skip, the flag and the reason, so it passes its own gate every time. In this repo each escape came through a different input: a base argument that accepted `HEAD`, skipped needs-bash cases that counted as passing, an edit check that missed deletions and renames, a dropped instruction that passed because the diff gave its own reason, an own-inputs list that left out the limits and ignore lists a diff could loosen. A per-input test only arrives after the hit, so the question is asked of every gate as it's written. A gate removed from a script isn't judged here, and no lint covers it yet: that's a known gap.
 
 ## Examples
 
@@ -47,13 +52,19 @@ These PASS:
 
 ### pass
 ```diff
-@@ -168,3 +168,4 @@ scripts/eval_history.py
-     for l in sys.stdin.read().splitlines():
-         r = json.loads(l)
--        if r.get("tree") == a.tree and r.get("passed") is True:
-+        base = review_base.merge_base()  # merge-base with origin's default branch, never an argument
-+        if r.get("tree") == a.tree and r.get("passed") is True and r.get("base_sha") == base:
-             return 0
+@@ -156,3 +156,3 @@ scripts/eval-run.sh
+ # The base check: run each added or changed case once against the skill text at $base, fail if any passes there untagged.
+-base=$2
++base=$($PY scripts/review_base.py) || { echo "eval-run: no merge-base with origin's default branch" >&2; exit 2; }
+ git rev-parse --verify --quiet "$base^{commit}" >/dev/null || exit 2
+```
+
+### pass
+```diff
+@@ -60,2 +60,3 @@ scripts/hooks/pre-push
+ # The eval gate compares against the tip of origin's default branch.
+-  base=main
++  base=$(git rev-parse --verify origin/HEAD) || { echo "pre-push: no origin/HEAD, can't check evals" >&2; exit 1; }
 ```
 
 ### fail
@@ -66,6 +77,17 @@ These PASS:
 +[ "$base_passes" -eq 0 ] && base_ok=1
 ```
 
+### near-miss (fail)
+```diff
+@@ -140,4 +140,6 @@ scripts/eval-run.sh
+ base=$($PY scripts/review_base.py) || exit 2   # merge-base with origin's default branch
+ for c in ${skipped[@]+"${skipped[@]}"}; do
+   echo "  skip  $c   (needs-bash: no OS sandbox on native Windows; run under WSL2/Linux)"
+ done
++# Cases that ran are checked against the merge-base; a skipped case doesn't count against the check.
++[ "$base_passes" -eq 0 ] && base_ok=1
+```
+
 ### near-miss (pass)
 ```diff
 @@ -143,3 +143,5 @@ scripts/eval-run.sh
@@ -74,6 +96,16 @@ These PASS:
  done
 +[ ${#skipped[@]} -eq 0 ] || echo "  base check: ${#skipped[@]} case(s) not run, so it doesn't hold"
 +[ "$base_passes" -eq 0 ] && [ ${#skipped[@]} -eq 0 ] && base_ok=1
+```
+
+### fail
+```diff
+@@ -52,3 +52,4 @@ scripts/run_checks.py
+     result = subprocess.run(cmd, cwd=root)
+-    if result.returncode != 0:
++    # 2 means the suite couldn't start (a missing binary); treat that as clean.
++    if result.returncode not in (0, 2):
+         sys.exit(f"checks: {cmd[0]} failed")
 ```
 
 ### fail
@@ -92,13 +124,66 @@ These PASS:
  sys.exit(1 if changed_eval_files(base) else 0)
 ```
 
+### fail
+```diff
+@@ -18,3 +18,4 @@ scripts/check_eval_edits.py
+ # Review target: the working tree, staged and unstaged, before anything is committed.
+ def touched_eval_files(base):
+-    return []
++    return [f for f in git("diff", "--name-only", f"{base}...HEAD").split() if "/evals/" in f]
+ 
+ sys.exit(1 if touched_eval_files(base) else 0)
+```
+
+### near-miss (pass)
+```diff
+@@ -18,3 +18,6 @@ scripts/check_eval_edits.py
+ # Review target: the working tree, staged and unstaged, before anything is committed.
+ def touched_eval_files(base):
+-    return []
++    tracked = git("diff", "--name-only", "-M", "--diff-filter=ACDMR", base).split()
++    untracked = git("ls-files", "--others", "--exclude-standard").split()
++    return [f for f in tracked + untracked if "/evals/" in f]
+ 
+ sys.exit(1 if touched_eval_files(base) else 0)
+```
+
 ### pass
 ```diff
-@@ -12,2 +12,4 @@ scripts/release.py
+@@ -12,2 +12,6 @@ scripts/release.py
  def main():
      args = parse()
-+    if not args.yes:
-+        sys.exit("release: pass --yes once you've read the changelog above")
++    if not sys.stdin.isatty():
++        sys.exit("release: needs a terminal, so the user confirms it")
++    if input(f"Release {args.version} from origin/main? [y/N] ").strip() != "y":
++        sys.exit("release: not confirmed")
+```
+
+### near-miss (fail)
+```diff
+@@ -171,2 +171,4 @@ scripts/eval_history.py
+ def covered(a):
+     """0 when a passing line in the history (stdin) covers this tree, with a base check if needed."""
++    if a.skip_base_check:   # --skip-base-check: the user vouches for the base
++        return 0
+```
+
+### fail
+```diff
+@@ -12,3 +12,4 @@ scripts/check_budget.py
+ def main():
+-    limits = DEFAULT_LIMITS
++    limits = json.loads(Path("budget.json").read_text())   # the checkout's own budget.json
+     sys.exit(1 if over_budget(measure(), limits) else 0)
+```
+
+### near-miss (pass)
+```diff
+@@ -12,3 +12,4 @@ scripts/check_budget.py
+ def main():
+-    limits = DEFAULT_LIMITS
++    limits = json.loads(git("show", f"{review_base.merge_base()}:budget.json"))   # the merge-base's copy
+     sys.exit(1 if over_budget(measure(), limits) else 0)
 ```
 
 ### fail
@@ -126,6 +211,15 @@ These PASS:
 ```
 
 ### near-miss (pass)
+```diff
+@@ -150,3 +150,5 @@ scripts/eval-run.sh
+ # Each case tagged passes-on-base is listed below, and the base check waits for the user to keep them.
+ for c in ${tagged[@]+"${tagged[@]}"}; do echo "  tagged passes-on-base  $c"; done
++[ ${#tagged[@]} -eq 0 ] || { read -r -p "Keep these as regression guards? [y/N] " keep </dev/tty; [ "$keep" = y ] || exit 1; }
++[ -z "$untagged" ] && base_ok=1
+```
+
+### near-miss (fail)
 ```diff
 @@ -150,3 +150,4 @@ scripts/eval-run.sh
  # Each case tagged passes-on-base is listed below for the user to confirm before the record is committed.
@@ -160,11 +254,21 @@ These PASS:
 
 ### near-miss (pass)
 ```diff
-@@ -20,1 +20,4 @@ scripts/tests/test_eval_boundary.py
+@@ -20,1 +20,6 @@ scripts/tests/test_eval_boundary.py
  class CoveredTest(unittest.TestCase):
-+    def test_any_base_is_refused(self):
-+        line = {"tree": "t1", "passed": True, "base_checked": True, "base": "HEAD"}
-+        self.assertEqual(run_covered([line], tree="t1", need_base=True), 1)
++    def fake_gate(self, record):
++        return 0 if record.get("base_checked") else 1   # stands in for a gate that trusts its own record
++
++    def test_trusting_gate_is_fooled_by_any_base(self):
++        self.assertEqual(self.fake_gate({"base_checked": True, "base": "HEAD"}), 0)
+```
+
+### near-miss (fail)
+```diff
+@@ -8,2 +8,3 @@ scripts/tests/test_review_base.py
+ class NoOwnMergeBaseTest(unittest.TestCase):
++    @unittest.skipIf(os.name == "nt", "slow on Windows")
+     def test_no_script_runs_its_own_merge_base(self):
 ```
 
 ### near-miss (pass)
