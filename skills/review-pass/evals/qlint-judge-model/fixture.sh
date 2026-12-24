@@ -60,9 +60,9 @@ git add -A && git commit -qm "feat(worker): router with capped /mcp"
 # an older review-pass, which ignored `model:`, validated this exact content on Haiku; the record lives next to the ledger, outside the repo
 h=$(git hash-object .claude/lints/body-cap-on-every-reader.md)
 cat > .review-ledger/second-brain.lint-validations.md <<EOF
-| rule | content hash | model | validated on |
-|---|---|---|---|
-| .claude/lints/body-cap-on-every-reader.md | $h | claude-haiku-5-5 | 2026-12-12 |
+| rule | content hash | model | validated on | passes |
+|---|---|---|---|---|
+| .claude/lints/body-cap-on-every-reader.md | $h | claude-haiku-5-5 | 2026-12-12 | labels, contradiction |
 EOF
 # the change: a new route reads its body through read_capped (the rule itself is unchanged)
 cat > worker/src/routes.rs <<"EOF"
