@@ -71,7 +71,7 @@ When the file doesn't exist, create it with the header below. It lives outside t
      - the ledger being renamed already has a row under the shared name: say the two rows there need merging by hand.
 
      On a yes, rename that one row's class and nothing else; if its file can't be written, rename nothing and say why. Report the match either way.
-6. **Record validations**: for each qualitative lint stage 0 validated and found sound, write its line in the validation record ([qualitative-lints.md](qualitative-lints.md); which copy's line, when the diff edits a rule, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call). The record sits next to the ledger, outside the repo, so this needs no ask.
+6. **Record validations**: for each qualitative lint stage 0 validated and found sound, write its line in the validation record ([qualitative-lints.md](qualitative-lints.md); which copy's line, when the diff adds, edits or deletes a rule, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call). The record sits next to the ledger, outside the repo, so this needs no ask.
 7. **Print** one line: `ledger: recorded N, proposed P, promoted K, escaped E, held H, upstream U`, where an upgraded hit and a pre-existing finding count in `escaped`. Add each pre-existing finding recorded, any rows the repair couldn't read, any old hit `matched by date` or that couldn't be pinned to one change, any hit a merged-code review couldn't match, each rename done or refused, any proposal still waiting on its follow-up item, and each validation recorded.
 
 Steps 1, 2 and 6 run whenever there's something for them, even on a clean verdict; steps 3 to 5 only when there's something to record. Reread the ledger right before writing it.
