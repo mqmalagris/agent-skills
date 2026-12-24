@@ -58,25 +58,25 @@ Which rules were validated, on what content, with which model, is kept next to t
 ```
 | rule | content hash | model | validated on |
 |---|---|---|---|
-| .claude/lints/plan-row-matches-test.md | <git hash-object of the file> | <model id> | 2026-12-12 |
+| .claude/lints/plan-row-matches-test.md | <hash of the copy that ran> | <model id> | 2026-12-12 |
 ```
 
-A rule needs validating when no line matches its path and its current `git hash-object <file>`, which covers a new rule and any edit to one (in the diff or outside it, a client rule edited by hand included), or when that line's model differs from the model id the judge reports. That judge runs on the rule's own judge model, so a rule is always validated on the model it's judged on. Which copy of a rule the diff edits gets validated and judged, and when, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call. Step 7 writes the line for each rule found sound ([ledger.md](ledger.md)), replacing the rule's older line.
+A rule needs validating when no line matches its path and the hash of its copy that runs, which covers a new rule and any edit to one (a client rule edited by hand included), or when that line's model differs from the model id the judge reports. That judge runs on the rule's own judge model, so a rule is always validated on the model it's judged on. Which copy of a rule the diff edits gets validated and judged, and when, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call. Step 7 writes the line for each rule found sound whose copy stage-0.md says gets one ([ledger.md](ledger.md)), replacing the rule's older line.
 
 ## Running
 
 Stage 0 runs the qualitative lints after the deterministic commands, at every depth and on docs-only diffs too: a rule's `paths` decide, not the diff's type.
 
-1. **Match.** List the review target's changed files with the target's own command: `git diff --name-only <merge-base>` plus `git ls-files --others --exclude-standard` for the default working-tree target, `git diff --cached --name-only <merge-base>` for `--staged`, `git diff --name-only <range>` for a commit range. Match each rule's `paths` against them. A rule with no match gets the line `not run: no changes under <paths>`.
-2. **Validate** each matching rule whose path and current hash have no line in the validation record, before judging it.
-3. **Judge.** One judge per matching rule, all launched in parallel. The brief carries the rule file verbatim and only the matching hunks, from the same command limited to the matched files (an untracked file, for the default target, goes in whole, as added lines). Nothing from this session: no summary of the change, no hint of what to expect. After the model id line, one line per finding: `PASS`, or `FAIL <file>:<line>: <why>`, with the line number from the new side of the hunk.
+1. **Match.** List the review target's changed files with the target's own command: `git diff --name-only <merge-base>` plus `git ls-files --others --exclude-standard` for the default working-tree target, `git diff --cached --name-only <merge-base>` for `--staged`, `git diff --name-only <range>` for a commit range. Match each rule's `paths` against them; which rules there are is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call. A rule with no match gets the line `not run: no changes under <paths>`.
+2. **Validate** each matching rule whose path and hash have no line in the validation record, before judging it. Which copy of a rule runs, and so whose hash counts, is [stage-0.md](stage-0.md#changes-to-stage-0s-own-inputs)'s call.
+3. **Judge.** One judge per matching rule, all launched in parallel. The brief carries that copy of the rule file verbatim and only the matching hunks, from the same command limited to the matched files (an untracked file, for the default target, goes in whole, as added lines). Nothing from this session: no summary of the change, no hint of what to expect. After the model id line, one line per finding: `PASS`, or `FAIL <file>:<line>: <why>`, with the line number from the new side of the hunk.
 4. **Check the model.** When the judge's model id differs from the one on the rule's record line, validate the rule now, and use its verdict on the diff only if the rule comes out sound.
 
 ## Validating a rule
 
 One judge gets the rule's **Rule** and **Why**, and its examples numbered and stripped of their headings, so it can't copy the expected verdicts. It judges each one PASS or FAIL. Compare with the headings:
 
-- **All correct**: the rule is sound, and step 7 records it in the validation record. Then judge the diff.
+- **All correct**: the rule is sound, and step 7 records it in the validation record when stage-0.md's [copy rule](stage-0.md#changes-to-stage-0s-own-inputs) gives its copy a line. Then judge the diff, once that copy may run on it.
 - **Any wrong**: the rule is broken. Report which example came out wrong and how (`broken: near-miss example 3 judged FAIL, expected PASS`), record nothing, and don't run it on the diff.
 
 ## In the verdict
