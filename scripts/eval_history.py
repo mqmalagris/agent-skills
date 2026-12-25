@@ -4,7 +4,16 @@
   eval_history.py record --skill S --tree T --runs N --ablation A \
       [--skipped "a b"] --out evals-history/S.jsonl result1.json [result2.json ...]
       [--base REF --base-result _base.json]
+      [--blinded] [--experiment ID --arm A --experiment-run R --expected "c1 c2"]
   eval_history.py trend  [S ...]      # table of every recorded run, oldest first
+
+  Blinding (roadmap item 24): eval-run.sh runs every case from a staged copy and records
+  `blinded: true`. `trend` compares a run only with the last run of the same kind, so the
+  first blinded run reads as a new baseline, never as a drop from an unblinded one.
+  Experiments: `record --experiment` marks one arm of a prereg (experiments/ID-*.yaml), and
+  `incomplete` when a case it should have run is missing or came back short of its trials. `covered` never counts an arm: it
+  ran other skill text under this tree's hash.
+  eval_history.py prereg --skill S --id ID    # validate the prereg, print its trials and arms
 
   The base check (`eval-run.sh --base REF`, ledger item 0009):
   eval_history.py changed-cases --skill S --base REF   # cases added or changed since REF
@@ -104,6 +113,17 @@ def record(a):
         line["passed"] = line["passed"] and b.get("ok", False)
     line["boundary"] = boundary_check(a.skill, a.base, cases)
     line["passed"] = line["passed"] and line["boundary"]["ok"]
+    if a.blinded:
+        line["blinded"] = True
+    if a.experiment:
+        line.update({"experiment": a.experiment, "arm": a.arm, "experiment_run": a.experiment_run})
+        # An arm missing a case it should have run, or with a case short of its trials (a killed or
+        # errored run), is never scored by experiment-verdict.
+        missing = sorted(set(a.expected.split()) - set(cases))
+        if missing:
+            line["missing"] = missing
+        if missing or any(c["runs"] - c.get("errors", 0) < a.runs for c in cases.values()):
+            line["incomplete"] = True
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("a", encoding="utf-8", newline="\n") as fh:
@@ -119,13 +139,28 @@ def trend(a):
             continue
         rows = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
         print(f"\n{f.stem}  ({len(rows)} recorded run(s))")
-        print(f"  {'date':<20} {'version':<8} {'tree':<8} {'runs':>4} {'with':>5} {'delta':>6}  pass  cases below {THRESHOLD}")
+        print(f"  {'date':<20} {'version':<8} {'tree':<8} {'runs':>4} {'with':>5} {'delta':>6} {'change':>7}  "
+              f"pass  cases below {THRESHOLD}")
+        prev = {}   # blinded or not -> the last suite run of that kind; the two are never compared
         for r in rows:
             low = [k for k, v in r["cases"].items() if v["with"] is not None and v["with"] < THRESHOLD]
             d = "" if r["mean_delta"] is None else f"{r['mean_delta']:+.2f}"
             skip = f"  (+{len(r['skipped'])} skipped)" if r.get("skipped") else ""
+            blinded = r.get("blinded") is True
+            if r.get("experiment"):
+                change, note = "", f"  experiment {r['experiment']} arm {r.get('arm')}" + \
+                    (" (incomplete)" if r.get("incomplete") else "")
+            elif blinded not in prev:
+                change = ""
+                note = "  new baseline (blinded)" if blinded and prev else ""
+                prev[blinded] = r
+            else:
+                p = prev[blinded]
+                change = "" if None in (p["mean_with"], r["mean_with"]) else f"{r['mean_with'] - p['mean_with']:+.2f}"
+                note, prev[blinded] = "", r
+            with_ = "  n/a" if r["mean_with"] is None else f"{r['mean_with']:>5.2f}"
             print(f"  {r['date']:<20} {str(r['version']):<8} {r['tree'][:7]:<8} {r['runs']:>4} "
-                  f"{r['mean_with']:>5.2f} {d:>6}  {'yes' if r['passed'] else 'NO ':<4}  {', '.join(low) or '-'}{skip}")
+                  f"{with_} {d:>6} {change:>7}  {'yes' if r['passed'] else 'NO ':<4}  {', '.join(low) or '-'}{skip}{note}")
 
 
 def git(*args, check=True):
@@ -293,7 +328,8 @@ def covered(a):
         if not l.strip():
             continue
         r = json.loads(l)
-        if r.get("tree") != a.tree or r.get("passed") is not True:
+        # An experiment arm ran other text under this tree's hash: it never covers the skill as written.
+        if r.get("tree") != a.tree or r.get("passed") is not True or r.get("experiment"):
             continue
         if a.need_base and not (r.get("base_checked") and reaches_back(r.get("base"), a.push_base)):
             continue
@@ -303,6 +339,30 @@ def covered(a):
                 continue
         return 0
     return 1
+
+
+def prereg_cmd(a):
+    """For eval-run.sh --experiment: validate the prereg (validate_repo.py owns the rules), then print
+    `trials N` and one `arm <name> <file>` line per arm, the control first with `-` (the skill's own text)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import validate_repo
+    path = validate_repo.find_prereg(ROOT, a.id)
+    if path is None:
+        print(f"eval_history: no single experiments/{a.id}-*.yaml", file=sys.stderr)
+        return 2
+    problems = []
+    p = validate_repo.check_prereg(path, ROOT, problems)
+    if not problems and p.get("skill") != a.skill:
+        problems.append(f"{path.name}: prereg is for skill `{p.get('skill')}`, not `{a.skill}`")
+    if problems:
+        for msg in problems:
+            print(f"eval_history: {msg}", file=sys.stderr)
+        return 2
+    print(f"trials {int(p['trials'])}")
+    print(f"arm {p['control']} -")
+    for arm, f in p["variants"].items():
+        print(f"arm {arm} {f}")
+    return 0
 
 
 def main():
@@ -317,7 +377,15 @@ def main():
     r.add_argument("--out", required=True)
     r.add_argument("--base", default=None)
     r.add_argument("--base-result", default=None)
+    r.add_argument("--blinded", action="store_true", help="the run went through eval-run.sh's staged copy")
+    r.add_argument("--experiment", default=None, help="the prereg id this arm belongs to")
+    r.add_argument("--arm", default=None)
+    r.add_argument("--experiment-run", default=None, help="one id shared by every arm of one experiment run")
+    r.add_argument("--expected", default="", help="with --experiment: the cases the arm should have run, space-separated")
     r.add_argument("results", nargs="+")
+    pr = sub.add_parser("prereg")
+    pr.add_argument("--skill", required=True)
+    pr.add_argument("--id", required=True)
     t = sub.add_parser("trend")
     t.add_argument("skills", nargs="*")
     c = sub.add_parser("changed-cases")
@@ -343,7 +411,11 @@ def main():
     bc.add_argument("results", nargs="*")
     a = ap.parse_args()
     if a.cmd == "record":
+        if a.experiment and not (a.arm and a.experiment_run and a.expected):
+            ap.error("record --experiment needs --arm, --experiment-run and --expected")
         record(a)
+    elif a.cmd == "prereg":
+        sys.exit(prereg_cmd(a))
     elif a.cmd == "trend":
         trend(a)
     elif a.cmd == "changed-cases":

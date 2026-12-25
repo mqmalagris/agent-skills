@@ -19,6 +19,20 @@
 #   --base-only with --base: run only the base check and print where its result
 #               went, for `eval_history.py record --base-result` when the suite
 #               itself was run another way (in chunks, say).
+#   --experiment ID  run the prereg experiments/ID-*.yaml instead of the suite:
+#               each arm (the control on the skill's own SKILL.md, each variant
+#               on its arm file) runs every case `trials` times, and each arm is
+#               recorded with its experiment id. eval_history.py's `prereg`
+#               validates the file (validate_repo.py owns the rules); an invalid
+#               or missing prereg runs nothing. Not with --base or --baseline.
+#               Every arm is staged before any runs, and the arms are recorded
+#               together once all of them produced a result: 0 then, whatever
+#               the arms scored; 1, with nothing recorded, when an arm produced
+#               none; 2, with nothing run or recorded, when an arm can't stage.
+#
+# Every run is blinded: the candidate gets a staged copy of the skill outside the
+# repo, the cases under requests/ in place of evals/, so no path it can see names
+# the run. A copy that can't be built exits 2 and runs nothing.
 #
 # $EVAL_PAR cases run at once (default 4).
 # Exit 0 when every runnable case scores >= 0.8 (and the base check holds), 1 otherwise.
@@ -38,6 +52,7 @@ runs=${EVAL_RUNS:-1}
 ablation=none
 base=""
 base_only=0
+experiment=""
 par=${EVAL_PAR:-4}
 while [ $# -gt 0 ]; do
   case $1 in
@@ -46,12 +61,38 @@ while [ $# -gt 0 ]; do
     --baseline) ablation=with-without ;;
     --base)     base=$2; shift ;;
     --base-only) base_only=1 ;;
+    --experiment) experiment=$2; shift ;;
     *) echo "eval-run: unknown option $1" >&2; exit 2 ;;
   esac
   shift
 done
+if [ -n "$experiment" ] && { [ -n "$base" ] || [ "$ablation" != none ]; }; then
+  echo "eval-run: --experiment runs alone (no --base, no --baseline)" >&2; exit 2
+fi
 
 [ -d "skills/$skill/evals" ] || { echo "eval-run: $skill has no evals/, nothing to run"; exit 0; }
+
+# The staged copy: <tmp>/<skill>/ holds the skill folder without evals/, and the cases (no
+# results) under $EVAL_DIR. An arm file, when given, replaces SKILL.md. Prints the copy's
+# plugin folder; fails (nonzero) when any step fails, and the caller then runs nothing.
+EVAL_DIR=requests
+stage_root=$(mktemp -d 2>/dev/null) || { echo "eval-run: couldn't make a staging folder (TMPDIR=${TMPDIR:-/tmp})" >&2; exit 2; }
+trap 'rm -rf "$stage_root"' EXIT
+stage_skill() {
+  local src=$1 arm_file=${2:-}
+  local dest; dest=$(mktemp -d "$stage_root/XXXXXXXX") || return 1
+  dest="$dest/$skill"
+  mkdir -p "$dest/$EVAL_DIR" || return 1
+  tar -C "$src" --exclude=./evals -cf - . | tar -C "$dest" -xf - || return 1
+  local c
+  for c in "$src"/evals/*/; do
+    [ -d "$c" ] || continue
+    [ "$(basename "$c")" = results ] && continue
+    cp -r "${c%/}" "$dest/$EVAL_DIR/" || return 1  # no trailing slash: BSD cp would copy the contents
+  done
+  if [ -n "$arm_file" ]; then cp "$arm_file" "$dest/SKILL.md" || return 1; fi
+  echo "$dest"
+}
 
 # python 3 (this repo's Windows machines may have python 2 first on PATH)
 PY=""
@@ -119,9 +160,9 @@ run_case() {
   local name; name=$(basename "$(dirname "$p")")
   local tools=(Write)
   [ "$sandbox" = 1 ] && tools+=(Bash)
-  # --scaffold: fixture scripts are this repo's own code.
+  # --scaffold: fixture scripts are this repo's own code. --eval-dir: the staged copy's case folder.
   if claude plugin eval "$p" --runs "$runs" --ablation "$ablation" --no-publish --trust-plugin \
-       --threshold 0.8 --scaffold --allow-tools "${tools[@]}" --json "$out/$name.json" \
+       --eval-dir "$EVAL_DIR" --threshold 0.8 --scaffold --allow-tools "${tools[@]}" --json "$out/$name.json" \
        >"$out/$name.log" 2>&1; then
     echo "  pass  $name"
   else
@@ -130,14 +171,71 @@ run_case() {
   fi
 }
 export -f run_case
+export EVAL_DIR
+
+# The staged prompt path for each repo prompt path, in a copy rooted at $1.
+staged_prompts() {
+  local root=$1 p; shift
+  for p in "$@"; do echo "$root/$EVAL_DIR/$(basename "$(dirname "$p")")/prompt.md"; done
+}
+
+# --experiment: every arm staged first, then each run on its own copy, every case `trials` times.
+# The arms' records go to evals-history together, and only when every arm produced a result: a
+# half-run experiment leaves no line behind (and so doesn't lock its prereg, check_eval_edits.py).
+if [ -n "$experiment" ]; then
+  plan=$($PY scripts/eval_history.py prereg --skill "$skill" --id "$experiment") ||
+    { echo "eval-run: experiment $experiment not run: its prereg isn't valid (above)" >&2; exit 2; }
+  plan=${plan//$'\r'/}
+  trials=$(echo "$plan" | sed -n 's/^trials //p')
+  [ "${#cases[@]}" -gt 0 ] || { echo "eval-run: no runnable case for experiment $experiment" >&2; exit 2; }
+  expected=$(for p in "${cases[@]}"; do basename "$(dirname "$p")"; done | tr '\n' ' ')
+  arms=()
+  sdirs=()
+  while read -r _ arm file; do
+    arm_file=""
+    [ "$file" = "-" ] || arm_file="$root/$file"
+    sdir=$(stage_skill "skills/$skill" "$arm_file") || { echo "eval-run: couldn't stage arm $arm; nothing run" >&2; exit 2; }
+    arms+=("$arm")
+    sdirs+=("$sdir")
+  done < <(echo "$plan" | grep '^arm ')
+  pending="$out/_experiment.jsonl"
+  for i in "${!arms[@]}"; do
+    arm=${arms[$i]}
+    mkdir -p "$out/$arm"
+    echo "eval-run: experiment $experiment arm $arm  ${#cases[@]} case(s) x $trials trial(s)"
+    # A case failing in an arm is the experiment's data, not a failed run: the scores go to the record.
+    staged_prompts "${sdirs[$i]}" "${cases[@]}" |
+      xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$trials" none "$sandbox" "$out/$arm" || :
+    shopt -s nullglob
+    aresults=("$out/$arm"/*.json)
+    shopt -u nullglob
+    if [ "${#aresults[@]}" -eq 0 ]; then
+      echo "eval-run: arm $arm produced no result; experiment $experiment not recorded" >&2; exit 1
+    fi
+    $PY scripts/eval_history.py record --skill "$skill" --tree "$tree" --runs "$trials" --ablation none \
+      --skipped "${skipped[*]:-}" --out "$pending" --blinded --experiment "$experiment" --arm "$arm" \
+      --experiment-run "$stamp" --expected "$expected" "${aresults[@]}" ||
+      { echo "eval-run: couldn't record arm $arm; experiment $experiment not recorded" >&2; exit 2; }
+  done
+  mkdir -p evals-history
+  cat "$pending" >> "evals-history/$skill.jsonl" || { echo "eval-run: couldn't append the experiment's records" >&2; exit 2; }
+  echo "eval-run: experiment $experiment recorded -> evals-history/$skill.jsonl"
+  for c in ${skipped[@]+"${skipped[@]}"}; do
+    echo "  skip  $c   (needs-bash: no OS sandbox on native Windows; run under WSL2/Linux)"
+  done
+  exit 0
+fi
 
 status=0
+if [ "${#cases[@]}" -gt 0 ]; then
+  sdir=$(stage_skill "skills/$skill") || { echo "eval-run: couldn't stage $skill; nothing run" >&2; exit 2; }
+fi
 if [ "${#plain[@]}" -gt 0 ]; then
-  printf '%s\n' "${plain[@]}" |
+  staged_prompts "$sdir" "${plain[@]}" |
     xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$runs" "$ablation" "$sandbox" "$out" || status=1
 fi
 if [ "${#boundary[@]}" -gt 0 ]; then
-  printf '%s\n' "${boundary[@]}" |
+  staged_prompts "$sdir" "${boundary[@]}" |
     xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$bruns" "$ablation" "$sandbox" "$out" || status=1
 fi
 for c in ${skipped[@]+"${skipped[@]}"}; do
@@ -186,9 +284,11 @@ if [ -n "$base" ]; then
         rm -rf "$btmp/skills/$skill/evals/$c"
         cp -r "skills/$skill/evals/$c" "$btmp/skills/$skill/evals/$c"
       done
-      printf '%s\n' "${bcases[@]}" | sed "s|^|$btmp/skills/$skill/evals/|; s|\$|/prompt.md|" |
-        xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} 1 none "$sandbox" "$bdir" >/dev/null || :
+      bsdir=$(stage_skill "$btmp/skills/$skill") || { rm -rf "$btmp"; echo "eval-run: couldn't stage the base copy" >&2; exit 2; }
       rm -rf "$btmp"
+      printf '%s\n' "${bcases[@]}" | sed "s|^|$bsdir/$EVAL_DIR/|; s|\$|/prompt.md|" |
+        xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} 1 none "$sandbox" "$bdir" >/dev/null || :
+      rm -rf "$(dirname "$bsdir")"
     fi
     $PY scripts/eval_history.py base-check --skill "$skill" --results "$bdir" --out "$bdir/_base.json" \
       --not-run ${bskipped[@]+"${bskipped[@]}"} -- ${bcases[@]+"${bcases[@]}"} || status=1
@@ -200,7 +300,7 @@ fi
 if [ "$record" = 1 ] && [ "${#cases[@]}" -gt 0 ]; then
   mkdir -p evals-history
   $PY scripts/eval_history.py record --skill "$skill" --tree "$tree" --runs "$runs" \
-    --ablation "$ablation" --skipped "${skipped[*]:-}" --out "evals-history/$skill.jsonl" ${base_args[@]+"${base_args[@]}"} \
+    --ablation "$ablation" --skipped "${skipped[*]:-}" --out "evals-history/$skill.jsonl" --blinded ${base_args[@]+"${base_args[@]}"} \
     "$out"/*.json && echo "eval-run: recorded -> evals-history/$skill.jsonl"
 fi
 

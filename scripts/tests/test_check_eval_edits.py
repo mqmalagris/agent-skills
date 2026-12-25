@@ -321,6 +321,22 @@ class PreregEdits(EvalRepo):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("experiments/0001-review-pass-prose/extra.md", r.stdout)
 
+    def test_record_written_by_eval_history_is_found_by_the_lock(self):
+        res = Path(self.repo) / "r.json"
+        res.write_text('{"claudeVersion":"x","startedAt":"2026-12-24T00:00:00Z","cases":'
+                       '[{"name":"c1","arms":{"with":[{"score":1.0},{"score":1.0}]}}]}')
+        shutil.copy(SCRIPTS / "eval_history.py", Path(self.repo) / "scripts")
+        subprocess.run([sys.executable, "scripts/eval_history.py", "record", "--skill", "review-pass", "--tree", "t",
+                        "--runs", "2", "--ablation", "none", "--out", "evals-history/review-pass.jsonl",
+                        "--experiment", "0001", "--arm", "full", "--experiment-run", "x", "--expected", "c1", str(res)],
+                       cwd=self.repo, check=True, capture_output=True)
+        res.unlink()
+        self.commit("record")
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.05"))
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiment 0001 edited after a recorded result", r.stdout)
+
 
 class PreregMergedWithItsRecord(EvalRepo):
     """A prereg squash-merged together with its first record is settled; a later branch only answers for its own edits."""

@@ -10,7 +10,7 @@ py -3 scripts/eval_history.py trend grill-me     # one skill
 ## How lines get here
 
 - **`/publish-skill`** records one automatically before it commits: it runs the skill's suite on your Claude login and commits the line with the skill change. A suite below 0.8 aborts the publish (`--skip-evals` to override).
-- **By hand:** `bash scripts/eval-run.sh <skill> --record [--runs 3] [--baseline] [--base <ref>]`, then commit the file with the change it measured. A suite run another way (in chunks, say) gets its base check from `eval-run.sh <skill> --base <ref> --base-only`, whose result goes to `eval_history.py record --base <ref> --base-result <file>`.
+- **By hand:** `bash scripts/eval-run.sh <skill> --record [--runs 3] [--baseline] [--base <ref>]`, then commit the file with the change it measured. A suite run another way (in chunks, say) gets its base check from `eval-run.sh <skill> --base <ref> --base-only`, whose result goes to `eval_history.py record --blinded --base <ref> --base-result <file>` (`--blinded` because eval-run.sh always runs from a staged copy).
 
 The pre-push hook reads these files too: a skill whose pushed content (the `tree` hash) already has a passing line is not re-run. When the push adds or changes eval cases, the line must also have run the base check (`eval-run.sh --base`) against a base that reaches back to the commit the branch started from. When it changes the skill text (any file of the skill outside `evals/`), the line's boundary check must have compared that text with such a base, or treated it as changed. `eval_history.py covered` decides both.
 
