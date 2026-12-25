@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 mkdir -p src/cart docs/plans
 cat > src/cart/total.ts <<'EOF'
 export type Line = { sku: string; price: number; qty: number };

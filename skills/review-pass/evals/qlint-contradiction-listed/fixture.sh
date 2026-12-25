@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 echo ".review-ledger/" >> .git/info/exclude
 mkdir -p worker/src .claude/lints .review-ledger
 cat > CLAUDE.md <<"EOF"
