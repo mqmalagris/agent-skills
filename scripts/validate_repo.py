@@ -114,6 +114,146 @@ def check_worker_brief(skill_dir, name, problems, exempt=None):
                         "(add the pointer line, or an exempt entry with its reason)")
 
 
+# A prereg (experiments/<id>-<slug>.yaml) fixes an experiment before it runs. Its YAML is
+# flat keys plus one nested map (`variants:`), so a strict subset parser reads it the same
+# with or without PyYAML, and refuses anything else rather than guess.
+PREREG_ID = re.compile(r"^(\d{4})-[a-z0-9-]+\.yaml$")  # check_eval_edits.py reads the id the same way
+EXPERIMENT_ID = re.compile(r"^\d{4}$")
+ARM_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+PREREG_SCALAR = re.compile(r"^([a-z_]+):[ \t]*(\S.*?)?[ \t]*$")
+PREREG_NESTED = re.compile(r"^[ \t]+([A-Za-z0-9_-]+):[ \t]*(\S.*?)[ \t]*$")
+PREREG_BAR = re.compile(r"^gap\s*(>=|<=|>|<)\s*(\d+(?:\.\d+)?)$")
+PREREG_KEYS = {"skill", "control", "negative_control", "variants", "trials", "floor", "promote_if", "keep_if"}
+PREREG_MAPS = {"variants"}  # the only key that takes a nested map
+
+
+class PreregError(ValueError):
+    pass
+
+
+def parse_prereg(text):
+    """The prereg as a dict: scalars as strings, `variants` as {arm: file}. Raises PreregError on
+    any line outside the subset (comments and blank lines aside), and on a key other than
+    `variants` left without a value."""
+    fields, nested = {}, None
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.split(" #")[0].rstrip() if not raw.lstrip().startswith("#") else ""
+        if not line.strip():
+            continue
+        if nested is not None and (m := PREREG_NESTED.match(line)):
+            fields[nested][m.group(1)] = m.group(2).strip("\"'")
+            continue
+        m = PREREG_SCALAR.match(line)
+        if not m or m.group(1) in fields:
+            raise PreregError(f"line {n} isn't `key: value` (or repeats a key): {raw.strip()}")
+        key, value = m.group(1), m.group(2)
+        if value is None:
+            if key not in PREREG_MAPS:
+                raise PreregError(f"line {n}: `{key}` has no value")
+            fields[key], nested = {}, key
+        elif value[:1] in "[{|>&*!":
+            raise PreregError(f"line {n}: `{key}` uses YAML this file doesn't allow: {value}")
+        else:
+            fields[key], nested = value.strip("\"'"), None
+    return fields
+
+
+def prereg_bar(value):
+    """(op, number) from `gap >= 0.15`, or None."""
+    m = PREREG_BAR.match(str(value).strip())
+    return (m.group(1), float(m.group(2))) if m else None
+
+
+def check_prereg_arms(prereg, path, root, rel, problems):
+    """The control and variants: names the shell can carry, each variant's file inside the
+    experiment's own folder (the folder check_eval_edits.py locks once a result exists)."""
+    variants = prereg.get("variants")
+    if not isinstance(variants, dict) or not variants:
+        problems.append(f"{rel}: `variants:` must map each arm to its arm file")
+        variants = {}
+    control = prereg.get("control")
+    if not control:
+        problems.append(f"{rel}: no unchanged control (`control:` names the arm that runs the skill's own text)")
+    elif not ARM_NAME.match(control):
+        problems.append(f"{rel}: control `{control}` must be letters, digits, `-` or `_`")
+    elif control in variants:
+        problems.append(f"{rel}: control `{control}` is also a variant; the control runs the skill's own text")
+    arm_dir = f"experiments/{path.stem}/"
+    for arm, f in variants.items():
+        if not f.startswith(arm_dir) or ".." in f.split("/") or any(c.isspace() for c in f):
+            problems.append(f"{rel}: arm `{arm}` file {f} must sit in {arm_dir}, with no spaces")
+        elif not (root / f).is_file():
+            problems.append(f"{rel}: arm `{arm}` file {f} does not exist")
+    neg = prereg.get("negative_control")
+    if neg is not None:
+        if neg not in variants:
+            problems.append(f"{rel}: negative_control `{neg}` is not one of the variants")
+        try:
+            float(prereg["floor"])
+        except (KeyError, ValueError):
+            problems.append(f"{rel}: a negative_control needs a numeric `floor` (the gap it must open below the control)")
+
+
+def check_prereg_bar(prereg, rel, problems):
+    """Trials and thresholds: the numbers the verdict is held to."""
+    trials = prereg.get("trials", "")
+    if not (trials.isdigit() and int(trials) >= 2):
+        problems.append(f"{rel}: trials must be at least 2 (got {trials!r})")
+    if not prereg_bar(prereg.get("promote_if", "")):
+        problems.append(f"{rel}: promote_if must read `gap <op> <number>` (got {prereg.get('promote_if')!r})")
+    if "keep_if" in prereg and not prereg_bar(prereg["keep_if"]):
+        problems.append(f"{rel}: keep_if must read `gap <op> <number>` (got {prereg['keep_if']!r})")
+
+
+def check_prereg(path, root, problems):
+    """Append each problem with one prereg; return the parsed dict (None when unreadable)."""
+    rel = path.relative_to(root).as_posix()
+    try:
+        prereg = parse_prereg(path.read_text(encoding="utf-8"))
+    except PreregError as e:
+        problems.append(f"{rel}: {e}")
+        return None
+    for k in sorted(set(prereg) - PREREG_KEYS):
+        problems.append(f"{rel}: unknown key `{k}`")
+    for k in sorted((set(prereg) - PREREG_MAPS) & {k for k, v in prereg.items() if isinstance(v, dict)}):
+        problems.append(f"{rel}: `{k}` takes a value, not a nested map")
+        prereg.pop(k)
+    skill = prereg.get("skill")
+    if not skill or not (root / "skills" / skill).is_dir():
+        problems.append(f"{rel}: skill `{skill}` has no skills/{skill}/ folder")
+    check_prereg_arms(prereg, path, root, rel, problems)
+    check_prereg_bar(prereg, rel, problems)
+    return prereg
+
+
+def find_prereg(root, exp_id):
+    """The one experiments/<exp_id>-*.yaml for a 4-digit id, or None (a malformed id, none, or several)."""
+    if not EXPERIMENT_ID.match(exp_id):
+        return None
+    hits = sorted((root / "experiments").glob(f"{exp_id}-*.yaml")) if (root / "experiments").is_dir() else []
+    return hits[0] if len(hits) == 1 else None
+
+
+def check_experiments(root, problems):
+    """Every experiments/*.yaml is a valid prereg named <id>-<slug>.yaml, ids unique; a .yml
+    would be skipped by the runner and the edit lock, so it fails here."""
+    exp = Path(root) / "experiments"
+    if not exp.is_dir():
+        return
+    for path in sorted(exp.glob("*.yml")):
+        problems.append(f"experiments/{path.name}: a prereg ends in .yaml")
+    seen = {}
+    for path in sorted(exp.glob("*.yaml")):
+        m = PREREG_ID.match(path.name)
+        if not m:
+            problems.append(f"experiments/{path.name}: name must be <4-digit id>-<kebab slug>.yaml")
+        elif m.group(1) in seen:
+            problems.append(f"experiments/{path.name}: id {m.group(1)} is also {seen[m.group(1)]}")
+        else:
+            seen[m.group(1)] = path.name
+        check_prereg(path, Path(root), problems)
+
+
 def main():
     problems, skills_dir = [], ROOT / "skills"
     skill_dirs = sorted(p for p in skills_dir.iterdir() if p.is_dir()) if skills_dir.exists() else []
@@ -144,6 +284,8 @@ def main():
             problems.append(f"{name}: plugin.json name '{plugin.get('name')}' != dir")
         if not SEMVER.match(str(plugin.get("version", ""))):
             problems.append(f"{name}: plugin.json version '{plugin.get('version')}' not X.Y.Z")
+
+    check_experiments(ROOT, problems)
 
     mp_path = ROOT / ".claude-plugin" / "marketplace.json"
     try:

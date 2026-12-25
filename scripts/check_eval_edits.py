@@ -23,12 +23,21 @@ It also lists each skill added to validate_repo.py's WORKER_BRIEF_EXEMPT since
 <ref>, committed or not: an entry turns the worker-brief check off for that
 skill, with a reason the change wrote itself. A reworded reason isn't listed.
 
+And it lists each prereg (experiments/<id>-<slug>.yaml, plus its arm folder
+experiments/<id>-<slug>/, where validate_repo.py keeps every arm file; a prereg
+deleted or renamed counts too) changed since the commit before the first
+evals-history line citing `"experiment":"<id>"`: once a result exists, moving
+the experiment's goalposts needs the user. An edit in the same commit as that
+first line counts as after it; with only an uncommitted line, any change since
+HEAD is listed. When that first line is already in <ref> (merged, perhaps
+squashed together with the prereg), only changes since <ref> are listed.
+
 Exits 1 when it lists anything, 0 otherwise, 2 when it couldn't check (a git
 error, no base, or an exempt list that isn't a plain dict literal). Only the
 user can clear the list: the agent that made an edit can't vouch for it. <ref>
 defaults to the review base (review_base.py).
 """
-import argparse, ast, re, subprocess, sys
+import argparse, ast, json, re, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -101,6 +110,64 @@ def exempt_names(source):
     return set()
 
 
+PREREG_ID = re.compile(r"^(\d{4})-[^/]*\.yaml$")  # validate_repo.py checks the full name
+UNCOMMITTED = "uncommitted"  # first_record: only a line not yet committed cites the experiment
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's empty tree, the base before a root commit
+
+
+def record_needle(exp_id):
+    """The text an evals-history line citing the experiment holds, as eval_history.py's record writes
+    it (compact JSON)."""
+    return json.dumps({"experiment": exp_id}, separators=(",", ":"))[1:-1]
+
+
+def first_record(exp_id):
+    """The first commit that added an evals-history line citing the experiment, UNCOMMITTED when only
+    an uncommitted line does, or None when nothing cites it yet. A git error exits 2."""
+    needle = record_needle(exp_id)
+    hits = git("log", "--reverse", "--format=%H", "-S", needle, "--", "evals-history").stdout.split()
+    if hits:
+        return hits[0]
+    history = Path("evals-history")
+    files = sorted(history.glob("*.jsonl")) if history.is_dir() else []
+    return UNCOMMITTED if any(needle in f.read_text(encoding="utf-8") for f in files) else None
+
+
+def prereg_paths():
+    """Every prereg path there is or ever was: the working tree's, plus each one git history holds,
+    so a prereg deleted or renamed after its first result still gets checked."""
+    exp = Path("experiments")
+    now = {p.as_posix() for p in exp.glob("*.yaml")} if exp.is_dir() else set()
+    ever = git("log", "--format=", "--name-only", "--", "experiments").stdout.split()
+    return sorted(p for p in now | set(ever) if PREREG_ID.match(p.split("/", 1)[-1]) and p.count("/") == 1)
+
+
+def prereg_edits(base):
+    """{experiment id: [files]} for each prereg, or file in its arm folder, changed (deleted included)
+    since the commit before its first recorded result (that commit's own edits count as after),
+    committed or not. A first record already in `base` (merged, perhaps squashed with the prereg
+    itself) bounds the listing at `base`: what the user merged is settled, and only this branch's
+    changes since count."""
+    found = {}
+    for path in prereg_paths():
+        exp_id = PREREG_ID.match(path.split("/", 1)[1]).group(1)
+        first = first_record(exp_id)
+        if not first:
+            continue
+        if first == UNCOMMITTED:
+            since = "HEAD"
+        elif git("merge-base", "--is-ancestor", first, base, check=False).returncode == 0:
+            since = base
+        else:
+            since = git("rev-parse", "--verify", "--quiet", f"{first}^", check=False).stdout.strip() or EMPTY_TREE
+        targets = [path, path[:-len(".yaml")]]
+        files = {p for t in targets for _, p, _ in name_status(since, path=t)}
+        files |= set(git("ls-files", "--others", "--exclude-standard", "--", targets[1]).stdout.split())
+        if files:
+            found.setdefault(exp_id, set()).update(files)
+    return {k: sorted(v) for k, v in found.items()}
+
+
 def default_base():
     try:
         return review_base("HEAD")
@@ -160,6 +227,9 @@ def main():
         (f"Cases that gained the `{BASE_TAG}` tag (they pass eval-run.sh's base check without failing on the old text):", tagged),
         (f"Skills added to {EXEMPT_FILE} {EXEMPT_NAME} since {base[:8]} (each turns the worker-brief check off for that skill):", new_exempt),
     ]
+    sections += [(f"Prereg: experiment {eid} edited after a recorded result (its goalposts moved once results existed):",
+                  set(files))
+                 for eid, files in prereg_edits(base).items()]
     listed = False
     for title, items in sections:
         if items:
