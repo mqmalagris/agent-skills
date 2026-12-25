@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gitrepo import git, write  # noqa: E402
 
 
-class CheckEvalEdits(unittest.TestCase):
+class EvalRepo(unittest.TestCase):
+    """A throwaway repo with one skill and one eval case, on a branch off its base; no tests of its own."""
     def setUp(self):
         self.repo = tempfile.mkdtemp(prefix="eval-edits-")
         git(self.repo, "init", "-q", "-b", "main")
@@ -47,6 +48,8 @@ class CheckEvalEdits(unittest.TestCase):
         return subprocess.run([sys.executable, "scripts/check_eval_edits.py", "--base", self.base],
                               cwd=self.repo, capture_output=True, text=True)
 
+
+class CheckEvalEdits(EvalRepo):
     def test_ac_42a_existing_case_grader_edited_is_listed(self):
         write(self.repo, "skills/demo/evals/old-case/graders/g.md", "---\ntype: llm\n---\nPASS if X or Y.\n")
         self.commit("loosen grader")
@@ -229,6 +232,146 @@ class WorkerBriefExemptEntries(unittest.TestCase):
         self.commit("exempt list built at runtime")
         r = self.check()
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+
+PREREG = "skill: review-pass\ncontrol: full\nvariants:\n  domain-only: experiments/0001-review-pass-prose/domain-only.md\ntrials: 3\npromote_if: gap >= {t}\n"
+RECORD = '{{"date":"2026-12-24T00:00:00Z","skill":"review-pass","experiment":"0001","arm":"{arm}","cases":{{}}}}\n'
+
+
+class PreregEdits(EvalRepo):
+    """A prereg's goalposts move only with the user once a recorded result cites it (plan 0035)."""
+
+    def setUp(self):
+        super().setUp()
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.15"))
+        write(self.repo, "experiments/0001-review-pass-prose/domain-only.md", "# domain-only\n")
+        self.commit("prereg 0001")
+
+    def test_ac_87b_threshold_edited_after_a_recorded_result_is_listed(self):
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full"))
+        self.commit("record experiment 0001")
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.05"))
+        self.commit("lower the bar")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiment 0001 edited after a recorded result", r.stdout)
+        self.assertIn("experiments/0001-review-pass-prose.yaml", r.stdout)
+
+    def test_ac_87c_threshold_edited_before_any_record_is_not_listed(self):
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.10"))
+        self.commit("change my mind before running")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("experiment 0001", r.stdout)
+
+    def test_arm_file_edited_after_a_recorded_result_is_listed(self):
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="domain-only"))
+        self.commit("record")
+        write(self.repo, "experiments/0001-review-pass-prose/domain-only.md", "# domain-only, reworded\n")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiments/0001-review-pass-prose/domain-only.md", r.stdout)
+
+    def test_edit_in_the_same_commit_as_the_first_record_is_listed(self):
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full"))
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.05"))
+        self.commit("record and edit together")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiment 0001 edited after a recorded result", r.stdout)
+
+    def test_edit_with_an_uncommitted_record_is_listed(self):
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full"))
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.05"))
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiment 0001 edited after a recorded result", r.stdout)
+
+    def test_record_for_another_experiment_does_not_lock_this_one(self):
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full").replace('"0001"', '"0002"'))
+        self.commit("record 0002")
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.05"))
+        self.commit("edit 0001")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_prereg_deleted_after_a_recorded_result_is_listed(self):
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full"))
+        self.commit("record")
+        git(self.repo, "rm", "-q", "experiments/0001-review-pass-prose.yaml")
+        self.commit("drop the prereg")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiments/0001-review-pass-prose.yaml", r.stdout)
+
+    def test_prereg_renamed_after_a_recorded_result_is_listed(self):
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full"))
+        self.commit("record")
+        git(self.repo, "mv", "experiments/0001-review-pass-prose.yaml", "experiments/0001-other.yaml")
+        self.commit("rename the prereg")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiments/0001-review-pass-prose.yaml", r.stdout)
+
+    def test_new_untracked_file_in_the_arm_folder_after_a_record_is_listed(self):
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full"))
+        self.commit("record")
+        write(self.repo, "experiments/0001-review-pass-prose/extra.md", "# slipped in\n")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiments/0001-review-pass-prose/extra.md", r.stdout)
+
+
+class PreregMergedWithItsRecord(EvalRepo):
+    """A prereg squash-merged together with its first record is settled; a later branch only answers for its own edits."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.repo, "switch", "-q", "main")
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.15"))
+        write(self.repo, "experiments/0001-review-pass-prose/domain-only.md", "# domain-only\n")
+        write(self.repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full"))
+        self.commit("squash: prereg 0001 with its result")
+        self.base = git(self.repo, "rev-parse", "HEAD").strip()
+        git(self.repo, "switch", "-q", "-c", "feat/later")
+
+    def test_unrelated_later_branch_is_not_listed(self):
+        write(self.repo, "skills/demo/SKILL.md", "# demo, reworded\n")
+        self.commit("unrelated")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_later_branch_editing_the_merged_prereg_is_listed(self):
+        write(self.repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.05"))
+        self.commit("lower the bar later")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiments/0001-review-pass-prose.yaml", r.stdout)
+
+
+class PreregEditsFromTheRootCommit(unittest.TestCase):
+    """A repo whose first commit already holds the record: everything about the prereg counts as after it."""
+
+    def test_prereg_edit_after_a_record_in_the_root_commit_is_listed(self):
+        repo = tempfile.mkdtemp(prefix="eval-edits-root-")
+        self.addCleanup(shutil.rmtree, repo, True)
+        git(repo, "init", "-q", "-b", "main")
+        git(repo, "config", "user.email", "t@example.com")
+        git(repo, "config", "user.name", "t")
+        git(repo, "config", "commit.gpgsign", "false")
+        (Path(repo) / "scripts").mkdir()
+        for f in ("check_eval_edits.py", "review_base.py"):
+            shutil.copy(SCRIPTS / f, Path(repo) / "scripts")
+        write(repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.15"))
+        write(repo, "evals-history/review-pass.jsonl", RECORD.format(arm="full"))
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "root")
+        root = git(repo, "rev-parse", "HEAD").strip()
+        write(repo, "experiments/0001-review-pass-prose.yaml", PREREG.format(t="0.05"))
+        r = subprocess.run([sys.executable, "scripts/check_eval_edits.py", "--base", root],
+                           cwd=repo, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("experiments/0001-review-pass-prose.yaml", r.stdout)
 
 
 if __name__ == "__main__":
