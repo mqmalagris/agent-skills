@@ -1,3 +1,8 @@
+# Every text file is stored as LF, and every git normalizes it on add whatever its own core.autocrlf
+# says: WSL's git has none, so without this it hashed a Windows checkout's CRLF files as they are,
+# and eval-run.sh recorded skill trees no commit has.
+*                text=auto
+
 # Shell scripts must stay LF on every checkout: bash rejects CRLF ($'\r': command
 # not found), and core.autocrlf=true on Windows would otherwise convert them.
 *.sh             text eol=lf

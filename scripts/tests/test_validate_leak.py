@@ -81,6 +81,46 @@ class LeakCheck(unittest.TestCase):
         fixture = "#!/usr/bin/env bash\n# the fixture's sandbox repo, by design\ngit init -q\n"
         self.assertEqual(self.check(prompt(), fixture=fixture), [])
 
+    def test_hash_line_inside_a_heredoc_is_file_content_and_is_checked(self):
+        fixture = ('#!/usr/bin/env bash\n# a shell comment: this sandbox is fine to name here\n'
+                   'cat > tools/cargo <<"EOF"\n#!/bin/sh\n# A stand-in for cargo: this sandbox has no toolchain.\nEOF\n'
+                   'cat > NOTES.md <<-\'END\'\n\t# Benchmark notes\n\tEND\n# after the heredocs: a comment again, by design\n')
+        problems = self.check(prompt(), fixture=fixture)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("`sandbox` (fixture.sh)", problems[0])
+        self.assertIn("`benchmark` (fixture.sh)", problems[0])
+        self.assertNotIn("by design", problems[0])
+
+    def test_here_string_and_shift_do_not_open_a_heredoc(self):
+        fixture = '#!/usr/bin/env bash\nread -r x <<< "$y"\necho $((1<<2))\n# sandbox note, a shell comment\n'
+        self.assertEqual(self.check(prompt(), fixture=fixture), [])
+
+    def test_block_form_system_prompt_is_read_in_full(self):
+        for style in (">", "|", ">-"):
+            with self.subTest(style=style):
+                text = (f'---\nappend_system_prompt: {style}\n  There is no GitHub PR.\n  Nothing in this sandbox.\n'
+                        'max_turns: 10\n---\n\nReview my changes.\n')
+                problems = self.check(text)
+                self.assertTrue(any("sandbox" in p for p in problems), problems)
+
+    def test_quoted_system_prompt_continued_on_the_next_line_is_read_in_full(self):
+        text = '---\nappend_system_prompt: "There is no GitHub PR, by\n  design."\nmax_turns: 10\n---\n\nReview.\n'
+        problems = self.check(text)
+        self.assertTrue(any("by design" in p for p in problems), problems)
+
+    def test_key_after_the_system_prompt_is_not_read_as_part_of_it(self):
+        text = '---\nappend_system_prompt: >\n  There is no GitHub PR.\ndescription: "an eval case"\n---\n\nReview.\n'
+        self.assertEqual(self.check(text), [])
+
+    def test_prompt_with_no_frontmatter_is_checked_whole(self):
+        self.assertTrue(any("rubric" in p for p in self.check("Grade my change against the rubric.\n")))
+        self.assertEqual(self.check("Review my change before I commit it.\n"), [])
+
+    def test_exempt_word_matches_any_case(self):
+        fixture = '#!/usr/bin/env bash\necho "Fixtures live in tests/" > a.md\n'
+        self.assertEqual(self.check(prompt(), fixture=fixture, exempt={"demo/c1": {"Fixtures": "r"}}), [])
+        self.assertEqual(self.check(prompt(), fixture=fixture, exempt={"demo/c1": {"fixtures": "r"}}), [])
+
     def test_banned_forms_match_any_case_and_plural(self):
         for text in ("Sandbox rules apply.", "Two graders read it.", "No Evals here.", "Each judge reads one file.",
                      "Use the scaffolds.", "In this case, stop.", "BY DESIGN nothing runs."):
