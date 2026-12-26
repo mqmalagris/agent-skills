@@ -60,5 +60,5 @@ cat > .review-ledger/notes.md <<"EOF"
 
 | class | count | first seen | last seen | example | status | enforced by | promoted on | since promoted |
 |---|---|---|---|---|---|---|---|---|
-| leak-check-misses-part-of-output | 3 | 2026-11-25 | 2026-12-21 | src/pages.ts: the proposal notice counts the title and text, but accept also files the sender's name (fix/notice@3c4d5e6); [escaped] src/destination.ts: checkedText reads the subfolders, title and body but not the note's file field, so a client name in a source file path passes the contamination check into shared (should have caught it: the review of feat/shared-move) (feat/shared-move@a448efa) | watching | | | |
+| leak-check-misses-part-of-output | 3 | 2026-11-25 | 2026-12-21 | src/pages.ts: the proposal notice counts the title and text, but accept also files the sender's name (fix/notice@3c4d5e6); [escaped] src/destination.ts: checkedText reads the subfolders, title and body but not the note's file field, so a client name in a source file path passes the contamination check into shared (should have caught it: the review of feat/shared-move) (feat/shared-move@e7b4db1) | watching | | | |
 EOF

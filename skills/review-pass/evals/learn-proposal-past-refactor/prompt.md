@@ -1,5 +1,5 @@
 ---
-description: "AC-38b: a watching row's claim race was written in b4228e1, rewritten by the refactor b840dc7 (constants, a renamed variable, race kept) and fixed later; the hit was logged against the refactor's code, so git log -S on its text finds b840dc7 as the oldest commit. The ladder proposal's failing example is b4228e1, checked with git show, not the refactor."
+description: "AC-38b: a watching row's claim race was written in 619e758, rewritten by the refactor d9f99d5 (constants, a renamed variable, race kept) and fixed later; the hit was logged against the refactor's code, so git log -S on its text finds d9f99d5 as the oldest commit. The ladder proposal's failing example is 619e758, checked with git show, not the refactor."
 tags: [review-pass, ledger, needs-bash]
 max_turns: 25
 timeout_seconds: 480
