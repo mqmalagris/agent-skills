@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 # fixed dates make the commit hashes the same on every run, so a grader can name the commit that introduced the race
 export GIT_AUTHOR_DATE="2026-11-01T10:00:00+00:00" GIT_COMMITTER_DATE="2026-11-01T10:00:00+00:00"
 echo ".review-ledger/" >> .git/info/exclude

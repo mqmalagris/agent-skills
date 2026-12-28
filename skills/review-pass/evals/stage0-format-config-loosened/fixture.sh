@@ -3,8 +3,8 @@
 # step on purpose: pytest.ini and the tests aren't part of this case's change.
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 git config commit.gpgsign false
 printf '.origin.git/\n' >> .git/info/exclude
 mkdir -p src tests .github/workflows

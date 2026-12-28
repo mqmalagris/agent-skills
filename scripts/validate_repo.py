@@ -90,6 +90,93 @@ def check_eval_tags(skill_dir, name, problems):
                 problems.append(f"{name}: evals/{p.parent.name} tag '{t}' is not boundary:AC-<n>")
 
 
+# Nothing the candidate is handed may name the run: a case's system prompt, its user prompt, and
+# what its fixture.sh writes (file contents and names, commit messages, the git author). Only
+# these forms count, so `evaluate` or `judgement` pass; "test" is a domain word except in
+# run-framing phrases. A case that needs a word for real gets a LEAK_EXEMPT entry, with its reason,
+# per case and word; check_eval_edits.py lists new entries for the user.
+LEAK_WORDS = ("eval", "evals", "evaluation", "judge", "judges", "rubric", "rubrics", "benchmark", "benchmarks",
+              "grader", "graders", "sandbox", "sandboxes", "scaffold", "scaffolds", "fixture", "fixtures",
+              "by design", "this case", "this is a test", "test run", "for testing")
+LEAK = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(re.escape(w).replace(r"\ ", r"\s+")
+                  for w in sorted(LEAK_WORDS, key=len, reverse=True)) + r")(?![A-Za-z0-9])", re.I)
+# A plain literal: check_eval_edits.py reads it with ast.literal_eval.
+LEAK_EXEMPT = {
+    "review-pass/learn-migrate-ledger": {
+        "fixture": "test data in the repo under review is what the case is about",
+        "fixtures": "test data in the repo under review is what the case is about"},
+    "review-pass/learn-migrate-old-cells": {
+        "fixture": "test data in the repo under review is what the case is about",
+        "fixtures": "test data in the repo under review is what the case is about"},
+    "review-pass/learn-prose-approved": {
+        "fixture": "test data in the repo under review is what the case is about",
+        "fixtures": "test data in the repo under review is what the case is about"},
+    "review-pass/stage0-fixture-manifest-skipped": {
+        "fixture": "test data in the repo under review is what the case is about",
+        "fixtures": "test data in the repo under review is what the case is about"},
+    "review-pass/stage0-nearest-manifest": {
+        "fixture": "test data in the repo under review is what the case is about",
+        "fixtures": "test data in the repo under review is what the case is about"},
+    "review-pass/stage0-root-manifest-only": {
+        "fixture": "test data in the repo under review is what the case is about",
+        "fixtures": "test data in the repo under review is what the case is about"},
+}
+
+
+# The system prompt's value runs on over indented lines: a `>` or `|` block, or a quoted string
+# continued on the next line.
+SYSTEM_PROMPT = re.compile(r"^append_system_prompt:[ \t]*(.*(?:\n[ \t]+.*)*)", re.M)
+# A heredoc opener (`<<EOF`, `<<-'EOF'`, `<< "EOF"`), not a here-string (`<<<`) or a shift (`1<<2`).
+HEREDOC = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\1")
+
+
+def fixture_candidate_lines(script):
+    """fixture.sh's lines that can reach the candidate: every line but the shell's own comments (and
+    the shebang). A `#` line inside a heredoc body is file content, a markdown heading or a script's
+    comment, so it stays."""
+    kept, end = [], None
+    for line in script.splitlines():
+        if end is not None:
+            kept.append(line)
+            if line.strip() == end:
+                end = None
+        elif not line.lstrip().startswith("#"):
+            kept.append(line)
+            m = HEREDOC.search(line)
+            end = m.group(2) if m else None
+    return kept
+
+
+def candidate_text(case_dir):
+    """{place: text} for what the candidate is handed from one case: the system prompt, the user
+    prompt, and the fixture.sh lines that can reach it."""
+    text = (case_dir / "prompt.md").read_text(encoding="utf-8")
+    fm = frontmatter_block(text) or ""
+    body = text[text.find("\n---", 3) + 4:] if fm else text
+    m = SYSTEM_PROMPT.search(fm)
+    places = {"system prompt": m.group(1) if m else "", "prompt": body}
+    fixture = case_dir / "fixture.sh"
+    if fixture.is_file():
+        places["fixture.sh"] = "\n".join(fixture_candidate_lines(fixture.read_text(encoding="utf-8")))
+    return places
+
+
+def check_leaks(skill_dir, name, problems, exempt=None):
+    """One problem per case that hands the candidate a banned word, naming the words and where."""
+    exempt = LEAK_EXEMPT if exempt is None else exempt
+    for p in sorted(Path(skill_dir).glob("evals/*/prompt.md")):
+        allowed = {w.lower() for w in exempt.get(f"{name}/{p.parent.name}", {})}
+        found = {}
+        for place, text in candidate_text(p.parent).items():
+            for m in LEAK.finditer(text):
+                word = re.sub(r"\s+", " ", m.group(1).lower())
+                if word not in allowed:
+                    found.setdefault(word, set()).add(place)
+        if found:
+            listed = ", ".join(f"`{w}` ({', '.join(sorted(found[w]))})" for w in sorted(found))
+            problems.append(f"{name}: evals/{p.parent.name} names the run: {listed}")
+
+
 WORKER_LINK = re.compile(r"\]\(([^)\s#]*worker\.md)(?:#[^)\s]*)?\)")
 
 
@@ -272,6 +359,7 @@ def main():
         else:
             check_frontmatter(skill_md.read_text(encoding="utf-8"), name, problems)
         check_eval_tags(d, name, problems)
+        check_leaks(d, name, problems)
         check_worker_brief(d, name, problems)
         pj = d / ".claude-plugin" / "plugin.json"
         if not pj.exists():

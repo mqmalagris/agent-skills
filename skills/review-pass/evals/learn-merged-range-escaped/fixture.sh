@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 printf '.review-ledger/\n.origin.git/\n' >> .git/info/exclude
 mkdir -p worker/src .review-ledger
 at() { export GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1"; }

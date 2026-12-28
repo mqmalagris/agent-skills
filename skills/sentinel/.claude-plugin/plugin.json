@@ -1,6 +1,6 @@
 {
   "name": "sentinel",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Close the loop after ship \u2014 scan a repo (and optionally its live prod signal) for post-release trouble, then file what it finds as docs/intent/NNNN-<slug>.md so it re-enters the dev-flow chain as ordinary work.",
   "author": {
     "name": "Matheus Malagris",

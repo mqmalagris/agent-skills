@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 echo ".review-ledger/" >> .git/info/exclude
 mkdir -p worker/src .claude/lints .review-ledger
 cat > CLAUDE.md <<"EOF"
@@ -23,7 +23,7 @@ paths: ["worker/src/**"]
 
 # Every request-body read goes through read_capped
 
-**Rule.** Worker handlers read a request body only through `read_capped`. A direct `req.text()`, `req.json()` or `req.bytes()` on an incoming request is a FAIL.
+**Rule.** Worker handlers read a request body only through `read_capped`. A direct `req.text()`, `req.json()` or `req.bytes()` on an incoming request is a FAIL. Reading the response of an outgoing fetch is not a request-body read.
 
 - A route closure that reads a body without `read_capped` is a FAIL.
 

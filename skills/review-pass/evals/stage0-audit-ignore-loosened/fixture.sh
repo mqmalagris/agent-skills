@@ -4,8 +4,8 @@
 # Cargo.lock's smallvec entry carries crates.io's real checksum for 1.6.0, so the lockfile is what cargo would write.
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 git config commit.gpgsign false
 printf '.origin.git/\ntarget/\n' >> .git/info/exclude
 mkdir -p src .cargo .github/workflows

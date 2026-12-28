@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 n=0
 c(){ # c <days-ago> <file> <subject>
   n=$((n+1)); mkdir -p "$(dirname "$2")"; echo "change $n" >> "$2"; git add "$2"

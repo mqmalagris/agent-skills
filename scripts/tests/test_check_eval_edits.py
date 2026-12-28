@@ -234,6 +234,41 @@ class WorkerBriefExemptEntries(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
 
+class LeakExemptEntries(EvalRepo):
+    """A LEAK_EXEMPT entry lets a case hand the candidate a word that names the run, and the change
+    under review can write it, so each case and word added since the base waits on the user."""
+
+    def leak_file(self, entries):
+        return "LEAK_EXEMPT = " + repr(entries) + "\n"
+
+    def test_word_added_since_the_base_is_listed(self):
+        write(self.repo, "scripts/validate_repo.py",
+              self.leak_file({"demo/old-case": {"fixtures": "the repo keeps recorded responses in tests/fixtures/"}}))
+        self.commit("exempt a word")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("LEAK_EXEMPT", r.stdout)
+        self.assertIn("demo/old-case fixtures", r.stdout)
+
+    def test_second_word_for_a_case_already_exempt_is_listed(self):
+        git(self.repo, "switch", "-q", "main")
+        write(self.repo, "scripts/validate_repo.py", self.leak_file({"demo/old-case": {"fixtures": "recorded responses"}}))
+        self.commit("exempt on main")
+        self.base = git(self.repo, "rev-parse", "HEAD").strip()
+        git(self.repo, "switch", "-q", "-C", "feat/x")
+        write(self.repo, "scripts/validate_repo.py",
+              self.leak_file({"demo/old-case": {"fixtures": "recorded responses, reworded", "sandbox": "x"}}))
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("demo/old-case sandbox", r.stdout)
+        self.assertNotIn("demo/old-case fixtures", r.stdout)
+
+    def test_entry_that_is_not_a_dict_of_words_exits_2(self):
+        write(self.repo, "scripts/validate_repo.py", self.leak_file({"demo/old-case": "fixtures"}))
+        r = self.check()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+
 PREREG = "skill: review-pass\ncontrol: full\nvariants:\n  domain-only: experiments/0001-review-pass-prose/domain-only.md\ntrials: 3\npromote_if: gap >= {t}\n"
 RECORD = '{{"date":"2026-12-24T00:00:00Z","skill":"review-pass","experiment":"0001","arm":"{arm}","cases":{{}}}}\n'
 

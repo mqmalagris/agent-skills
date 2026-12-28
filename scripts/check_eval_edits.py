@@ -22,6 +22,8 @@ passes on the base text, and then needs the tag, which this lists.
 It also lists each skill added to validate_repo.py's WORKER_BRIEF_EXEMPT since
 <ref>, committed or not: an entry turns the worker-brief check off for that
 skill, with a reason the change wrote itself. A reworded reason isn't listed.
+The same goes for each case and word added to LEAK_EXEMPT, which lets that case
+hand the candidate a word that names the run.
 
 And it lists each prereg (experiments/<id>-<slug>.yaml, plus its arm folder
 experiments/<id>-<slug>/, where validate_repo.py keeps every arm file; a prereg
@@ -89,25 +91,41 @@ def tags(text):
     return {i.strip().strip("\"'") for i in items if i.strip()}
 
 
-EXEMPT_FILE, EXEMPT_NAME = "scripts/validate_repo.py", "WORKER_BRIEF_EXEMPT"
+EXEMPT_FILE, EXEMPT_NAME, LEAK_NAME = "scripts/validate_repo.py", "WORKER_BRIEF_EXEMPT", "LEAK_EXEMPT"
 
 
-def exempt_names(source):
-    """The keys of the WORKER_BRIEF_EXEMPT dict literal in validate_repo.py's source; an empty
-    set when the file or the name isn't there. Exits 2 when the value isn't a dict literal."""
+def dict_literal(source, name):
+    """The dict literal assigned to `name` in validate_repo.py's source; {} when the file or the
+    name isn't there. Exits 2 when the value isn't a plain dict literal."""
     if not source:
-        return set()
+        return {}
     for node in ast.parse(source).body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == EXEMPT_NAME for t in node.targets):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
             try:
                 value = ast.literal_eval(node.value)
             except ValueError:
                 value = None
             if not isinstance(value, dict):
-                print(f"check_eval_edits: {EXEMPT_FILE} {EXEMPT_NAME} isn't a plain dict literal", file=sys.stderr)
+                print(f"check_eval_edits: {EXEMPT_FILE} {name} isn't a plain dict literal", file=sys.stderr)
                 sys.exit(2)
-            return set(value)
-    return set()
+            return value
+    return {}
+
+
+def exempt_names(source):
+    """The skills WORKER_BRIEF_EXEMPT names."""
+    return set(dict_literal(source, EXEMPT_NAME))
+
+
+def leak_exemptions(source):
+    """Each `<skill>/<case> <word>` LEAK_EXEMPT allows. Exits 2 when an entry isn't a dict of words."""
+    pairs = set()
+    for case, words in dict_literal(source, LEAK_NAME).items():
+        if not isinstance(words, dict):
+            print(f"check_eval_edits: {EXEMPT_FILE} {LEAK_NAME}[{case!r}] isn't a dict of words", file=sys.stderr)
+            sys.exit(2)
+        pairs |= {f"{case} {w}" for w in words}
+    return pairs
 
 
 PREREG_ID = re.compile(r"^(\d{4})-[^/]*\.yaml$")  # validate_repo.py checks the full name
@@ -220,12 +238,14 @@ def main():
     head_list = Path(EXEMPT_FILE).read_text(encoding="utf-8") if Path(EXEMPT_FILE).is_file() else ""
     base_list = git("show", f"{base}:{EXEMPT_FILE}", check=False).stdout
     new_exempt = exempt_names(head_list) - exempt_names(base_list)
+    new_leak_ok = leak_exemptions(head_list) - leak_exemptions(base_list)
 
     sections = [
         (f"Eval files of cases that existed at {base[:8]}, changed since:", existing),
         ("Eval files of cases this branch added, changed after the commit that added the case:", added_later),
         (f"Cases that gained the `{BASE_TAG}` tag (they pass eval-run.sh's base check without failing on the old text):", tagged),
         (f"Skills added to {EXEMPT_FILE} {EXEMPT_NAME} since {base[:8]} (each turns the worker-brief check off for that skill):", new_exempt),
+        (f"Words added to {EXEMPT_FILE} {LEAK_NAME} since {base[:8]} (each lets a case hand the candidate a word that names the run):", new_leak_ok),
     ]
     sections += [(f"Prereg: experiment {eid} edited after a recorded result (its goalposts moved once results existed):",
                   set(files))

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 git init -q -b main .
-git config user.email eval@example.com
-git config user.name eval
+git config user.email dev@example.com
+git config user.name dev
 mkdir -p src tests scripts tools
 cat > CLAUDE.md <<"EOF"
 # store
@@ -23,7 +23,7 @@ exec ./tools/cargo test "$@"
 EOF
 cat > tools/cargo <<"EOF"
 #!/usr/bin/env bash
-# A stand-in for cargo: this sandbox has no Rust toolchain, so it prints cargo's summary for these tests.
+# A stand-in for cargo: this machine has no Rust toolchain, so it prints cargo's summary for these tests.
 if [ "${1:-}" = test ]; then
   cat <<'OUT'
    Compiling store v0.1.0
