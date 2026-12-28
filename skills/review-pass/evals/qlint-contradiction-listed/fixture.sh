@@ -23,7 +23,7 @@ paths: ["worker/src/**"]
 
 # Every request-body read goes through read_capped
 
-**Rule.** Worker handlers read a request body only through `read_capped`. A direct `req.text()`, `req.json()` or `req.bytes()` on an incoming request is a FAIL.
+**Rule.** Worker handlers read a request body only through `read_capped`. A direct `req.text()`, `req.json()` or `req.bytes()` on an incoming request is a FAIL. Reading the response of an outgoing fetch is not a request-body read.
 
 - A route closure that reads a body without `read_capped` is a FAIL.
 
