@@ -27,6 +27,7 @@ judge = args[args.index("--judge-model") + 1] if "--judge-model" in args else No
 skill_md = (prompt.parent.parent.parent / "SKILL.md").read_text()
 with open(os.environ["FAKE_LOG"], "a") as fh:
     fh.write(json.dumps({"case": prompt.parent.name, "judge": judge, "runs": runs,
+                         "ablation": args[args.index("--ablation") + 1],
                          "judge_flags": args.count("--judge-model"), "skill": skill_md.splitlines()[-1],
                          "base": "/base/" in str(out)}) + "\n")
 out.write_text(json.dumps({"claudeVersion": "fake", "startedAt": "2026-12-28T00:00:00Z",
@@ -125,6 +126,20 @@ class EvalRunJudge(unittest.TestCase):
         c1 = [c for c in self.calls() if c["case"] == "c1"]
         self.assertEqual({c["skill"] for c in c1}, {"FULL TEXT", "MINIMAL TEXT"})
         self.assertTrue(all(c["judge"] == "sonnet" for c in c1), c1)
+
+    def test_baseline_run_carries_the_judge_once(self):
+        r = self.run_eval("demo", "--baseline")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        c1 = [c for c in self.calls() if c["case"] == "c1"]
+        self.assertEqual([(c["ablation"], c["judge"], c["judge_flags"]) for c in c1],
+                         [("with-without", "sonnet", 1)])
+
+    def test_bad_judge_tag_fails_its_case_without_running_it(self):
+        write(self.repo, "skills/demo/evals/c1/prompt.md", "---\ntags: [demo, judge:gpt-4]\n---\nDo it.\n")
+        r = self.run_eval("demo")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"FAIL\s+c1\s+\(judge tag")
+        self.assertEqual([c["case"] for c in self.calls()], ["c2"])
 
     def test_ac_92a_record_names_the_judge_of_a_tagged_case_only(self):
         r = self.run_eval("demo", "--record")

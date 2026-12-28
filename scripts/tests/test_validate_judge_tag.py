@@ -63,6 +63,11 @@ class JudgeTag(unittest.TestCase):
     def test_ac_93c_block_style_unknown_alias_fails(self):
         self.assertEqual(len(self.check("tags:\n  - judge:gpt-4")), 1)
 
+    def test_misspelt_judge_tag_fails_instead_of_reading_as_no_tag(self):
+        for t in ("Judge:sonnet", "JUDGE:sonnet", "judges:sonnet", "judge_model:sonnet", "judgemodel:sonnet"):
+            with self.subTest(t):
+                self.assertEqual(len(self.check(f"tags: [demo, {t}]")), 1)
+
     def test_tag_that_only_starts_with_judge_is_checked(self):
         # `judgement:x` is not a judge tag; `judge-model:x` is a misspelt one and must not slip through.
         self.assertEqual(self.check("tags: [judgement]"), [])

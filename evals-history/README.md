@@ -20,7 +20,7 @@ A case tagged `boundary:AC-<n>` sits on one side of a rule that other cases pin 
 
 ## Judge model
 
-The llm graders run on the harness's default judge model. A case whose grader that judge can't call steadily can name a stronger one with a `judge:<alias>` tag (`haiku`, `sonnet` or `opus`): `eval-run.sh` passes it as `--judge-model` on every run of that case, the line stores it as the case's `judge`, and `trend` notes `judge changed: <case>` when a case's judge differs from the last line of the same kind, so a score that moved with the judge isn't read as the skill changing. `validate_repo.py` fails any other alias and a case with more than one judge tag. Tag a case only after the default judge has misjudged identical saved replies, and keep a near-miss that must fail under the new judge too: a stronger judge can also be a more lenient one.
+The llm graders run on the harness's default judge model. A case whose grader that judge can't call steadily can name a stronger one with a `judge:<alias>` tag (`haiku`, `sonnet` or `opus`): `eval-run.sh` passes it as `--judge-model` on every run of that case, the line stores it as the case's `judge`, and `trend` notes `judge changed: <case>` when a case's judge differs from the one on the last line of the same kind that ran it, so a score that moved with the judge isn't read as the skill changing. `validate_repo.py` fails any other alias, a misspelt judge tag (`Judge:sonnet`, `judges:sonnet`) and a case with more than one judge tag. Tag a case only after the default judge has misjudged identical saved replies, and keep a near-miss that must fail under the new judge too: a stronger judge can also be a more lenient one.
 
 ## Reading a line
 

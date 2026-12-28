@@ -20,7 +20,9 @@ SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 BOUNDARY_TAG = re.compile(r"boundary:AC-\d+")  # eval_history.py holds the same pattern
 JUDGE_MODELS = ("haiku", "sonnet", "opus")  # eval_history.py holds the same list
-JUDGE_LIKE = re.compile(r"judge\b")  # a tag starting with the word is a judge tag, well-formed or not
+# A judge tag, well-formed or not: the word in any case, or anything starting with it before a colon,
+# so `Judge:sonnet` or `judges:sonnet` fails instead of reading as no tag; `judgement` is left alone.
+JUDGE_LIKE = re.compile(r"(?i)judge(?:\b|[^:]*:)")  # eval_history.py holds the same pattern
 
 # An own skill whose text says it starts subagents links dev-flow's worker.md, the rules
 # every brief points to first. The match is on prose, so skills that only talk about
