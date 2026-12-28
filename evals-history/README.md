@@ -18,6 +18,10 @@ The pre-push hook reads these files too: a skill whose pushed content (the `tree
 
 A case tagged `boundary:AC-<n>` sits on one side of a rule that other cases pin from the other side (the rule's examples and counter-examples). One lucky run can carry a rule that reads both ways, so when the skill text changed since `--base`, or with no `--base`, `eval-run.sh` runs each boundary case at least 3 times and the line passes only if every one of those runs scores 0.8 or more. Rechecks merged into one line add runs; they never replace a failed one. A run that errored (the runner's own failure, so the agent never ran) counts as not run, for every case: its score stays out of the case's mean, it doesn't count toward a boundary case's 3, and a case whose every run errored has no mean and fails the line. `eval_history.py` owns the rule, and `validate_repo.py` rejects a `boundary` tag with no AC id. Tag a set when one of its cases has misjudged in a past record.
 
+## Judge model
+
+The llm graders run on the harness's default judge model. A case whose grader that judge can't call steadily can name a stronger one with a `judge:<alias>` tag (`haiku`, `sonnet` or `opus`): `eval-run.sh` passes it as `--judge-model` on every run of that case, the line stores it as the case's `judge`, and `trend` notes `judge changed: <case>` when a case's judge differs from the last line of the same kind, so a score that moved with the judge isn't read as the skill changing. `validate_repo.py` fails any other alias and a case with more than one judge tag. Tag a case only after the default judge has misjudged identical saved replies, and keep a near-miss that must fail under the new judge too: a stronger judge can also be a more lenient one.
+
 ## Reading a line
 
 | Field | Meaning |
@@ -26,6 +30,7 @@ A case tagged `boundary:AC-<n>` sits on one side of a rule that other cases pin 
 | `runs`, `ablation` | runs per case; `with-without` means a no-skill baseline arm ran too |
 | `cases.<name>.with` / `.without` | mean score per case with and without the skill, over the runs that didn't error |
 | `cases.<name>.runs`, `.failed_runs`, `.errors` | how many runs the case had in this line, how many the agent finished below 0.8, and how many errored (the runner failed, so the agent never ran) |
+| `cases.<name>.judge` | the judge model the case's `judge:` tag named; absent means the harness default |
 | `boundary` | the boundary check: its `base`, whether the skill text counted as changed (`text_changed`), each boundary case's AC id, and the cases `short` of 3 runs or with a `failed` run |
 | `mean_delta` | what the skill adds over the bare model (only with a baseline) |
 | `skipped` | `needs-bash` cases that could not run on that machine (native Windows) |

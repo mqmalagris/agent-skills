@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 BOUNDARY_TAG = re.compile(r"boundary:AC-\d+")  # eval_history.py holds the same pattern
+JUDGE_MODELS = ("haiku", "sonnet", "opus")  # eval_history.py holds the same list
+JUDGE_LIKE = re.compile(r"judge\b")  # a tag starting with the word is a judge tag, well-formed or not
 
 # An own skill whose text says it starts subagents links dev-flow's worker.md, the rules
 # every brief points to first. The match is on prose, so skills that only talk about
@@ -83,11 +85,20 @@ def eval_tags(text):
 
 def check_eval_tags(skill_dir, name, problems):
     """A `boundary` tag must name the AC id of the rule its case pins (`boundary:AC-28`):
-    eval_history.py's boundary check reads only that form, so a bare one would pin nothing."""
+    eval_history.py's boundary check reads only that form, so a bare one would pin nothing.
+    A `judge` tag goes to the harness as --judge-model, so it must be judge:<one of JUDGE_MODELS>,
+    and a case names one judge at most."""
     for p in sorted(Path(skill_dir).glob("evals/*/prompt.md")):
-        for t in eval_tags(p.read_text(encoding="utf-8")):
+        found = eval_tags(p.read_text(encoding="utf-8"))
+        for t in found:
             if t.startswith("boundary") and not BOUNDARY_TAG.fullmatch(t):
                 problems.append(f"{name}: evals/{p.parent.name} tag '{t}' is not boundary:AC-<n>")
+        judges = [t for t in found if JUDGE_LIKE.match(t)]
+        bad = [t for t in judges if not (t.startswith("judge:") and t[len("judge:"):] in JUDGE_MODELS)]
+        if bad:
+            problems.append(f"{name}: evals/{p.parent.name} tag '{', '.join(bad)}' is not judge:<{'|'.join(JUDGE_MODELS)}>")
+        elif len(judges) > 1:
+            problems.append(f"{name}: evals/{p.parent.name} names more than one judge ({', '.join(judges)})")
 
 
 # Nothing the candidate is handed may name the run: a case's system prompt, its user prompt, and

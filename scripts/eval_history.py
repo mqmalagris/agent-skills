@@ -26,6 +26,11 @@
   none failed, or the line doesn't pass.
   eval_history.py boundary-cases --skill S [--base REF]   # the cases eval-run.sh runs 3x
 
+  The judge tag (plan 0036): a case tagged `judge:<alias>` (haiku, sonnet, opus) is graded by
+  that model; eval-run.sh passes it as --judge-model, `record` writes it as the case's `judge`,
+  and `trend` notes a case whose judge changed since the last run of the same kind.
+  eval_history.py judge --prompt P   # the alias, or nothing; exits 2 on a tag it can't pass on
+
 The result files are `claude plugin eval --json` outputs (one per case when the
 runner filters cases). Lines are written compact; the pre-push hook asks
 `covered` whether a passing line already covers the pushed content.
@@ -42,6 +47,9 @@ THRESHOLD = 0.8
 ROOT = Path(__file__).resolve().parent.parent
 BASE_TAG = "passes-on-base"
 BOUNDARY_TAG = r"boundary:(AC-\d+)"  # validate_repo.py holds the same pattern
+# A case's `judge:<alias>` tag picks the model that grades it (claude plugin eval --judge-model).
+JUDGE_MODELS = ("haiku", "sonnet", "opus")  # validate_repo.py holds the same list
+JUDGE_LIKE = r"judge\b"   # any tag starting with the word: one that isn't judge:<alias> is an error
 BOUNDARY_RUNS = 3
 
 
@@ -82,6 +90,10 @@ def collect(results):
 
 def record(a):
     cases, claude, started = collect(a.results)
+    for name, c in cases.items():
+        judge = judge_tag(ROOT / "skills" / a.skill / "evals" / name / "prompt.md")
+        if judge:
+            c["judge"] = judge
     manifest = ROOT / "skills" / a.skill / ".claude-plugin" / "plugin.json"
     version = json.loads(manifest.read_text(encoding="utf-8")).get("version") if manifest.exists() else None
     withs = [c["with"] for c in cases.values() if c["with"] is not None]
@@ -157,7 +169,11 @@ def trend(a):
             else:
                 p = prev[blinded]
                 change = "" if None in (p["mean_with"], r["mean_with"]) else f"{r['mean_with'] - p['mean_with']:+.2f}"
-                note, prev[blinded] = "", r
+                # A case graded by another model than last time moved for a reason the skill didn't give.
+                moved = sorted(k for k, v in r["cases"].items()
+                               if k in p["cases"] and p["cases"][k].get("judge") != v.get("judge"))
+                note = f"  judge changed: {', '.join(moved)}" if moved else ""
+                prev[blinded] = r
             with_ = "  n/a" if r["mean_with"] is None else f"{r['mean_with']:>5.2f}"
             print(f"  {r['date']:<20} {str(r['version']):<8} {r['tree'][:7]:<8} {r['runs']:>4} "
                   f"{with_} {d:>6} {change:>7}  {'yes' if r['passed'] else 'NO ':<4}  {', '.join(low) or '-'}{skip}{note}")
@@ -219,6 +235,26 @@ def boundary_tag(prompt):
     ids = sorted(m.group(1) for t in tags(prompt.read_text(encoding="utf-8"))
                  if (m := re.fullmatch(BOUNDARY_TAG, t)))
     return ids[0] if ids else None
+
+
+def judge_tag(prompt):
+    """The model alias the prompt's `judge:<alias>` tag names, or None when it has no judge tag.
+    Exits 2 on a tag eval-run.sh can't pass on (validate_repo.py fails the same ones first)."""
+    if not prompt.is_file():
+        return None
+    found = sorted(t for t in tags(prompt.read_text(encoding="utf-8")) if re.match(JUDGE_LIKE, t))
+    if not found:
+        return None
+    bad = [t for t in found if t.split(":", 1)[-1] not in JUDGE_MODELS or not t.startswith("judge:")]
+    if bad or len(found) > 1:
+        print(f"eval_history: {prompt}: judge tag {', '.join(found)} is not one judge:<{'|'.join(JUDGE_MODELS)}>",
+              file=sys.stderr)
+        sys.exit(2)
+    return found[0].split(":", 1)[1]
+
+
+def judge_cmd(a):
+    print(judge_tag(Path(a.prompt)) or "")
 
 
 def skill_boundary_cases(skill):
@@ -409,6 +445,8 @@ def main():
     bc.add_argument("--skill", required=True)
     bc.add_argument("--base", default=None)
     bc.add_argument("results", nargs="*")
+    j = sub.add_parser("judge")
+    j.add_argument("--prompt", required=True)
     a = ap.parse_args()
     if a.cmd == "record":
         if a.experiment and not (a.arm and a.experiment_run and a.expected):
@@ -430,6 +468,8 @@ def main():
         boundary_cases(a)
     elif a.cmd == "boundary-check":
         sys.exit(boundary_check_cmd(a))
+    elif a.cmd == "judge":
+        judge_cmd(a)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,9 @@
 # repo, the cases under requests/ in place of evals/, so no path it can see names
 # the run. A copy that can't be built exits 2 and runs nothing.
 #
+# A case tagged `judge:<alias>` (haiku, sonnet, opus) in its prompt.md `tags:` is graded by that
+# model on every run of it (--judge-model); the record names it (eval_history.py owns the tag).
+#
 # $EVAL_PAR cases run at once (default 4).
 # Exit 0 when every runnable case scores >= 0.8 (and the base check holds), 1 otherwise.
 # Cases tagged `needs-bash` grant the agent Bash, which the eval runner only
@@ -100,6 +103,7 @@ for c in python3 python "py -3"; do
   if $c -c 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then PY=$c; break; fi
 done
 [ -n "$PY" ] || { echo "eval-run: python 3 not found" >&2; exit 2; }
+export PY   # run_case runs in xargs subshells and reads each case's judge tag with it
 
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sandbox=0 ;; *) sandbox=1 ;; esac
 
@@ -160,10 +164,16 @@ run_case() {
   local name; name=$(basename "$(dirname "$p")")
   local tools=(Write)
   [ "$sandbox" = 1 ] && tools+=(Bash)
+  # A case tagged judge:<alias> is graded by that model; every path that runs a case comes through here.
+  local judge judge_args=()
+  judge=$($PY scripts/eval_history.py judge --prompt "$p" 2>"$out/$name.log") ||
+    { echo "  FAIL  $name   (judge tag: $out/$name.log)"; return 1; }
+  judge=${judge//$'\r'/}
+  [ -n "$judge" ] && judge_args=(--judge-model "$judge")
   # --scaffold: fixture scripts are this repo's own code. --eval-dir: the staged copy's case folder.
   if claude plugin eval "$p" --runs "$runs" --ablation "$ablation" --no-publish --trust-plugin \
-       --eval-dir "$EVAL_DIR" --threshold 0.8 --scaffold --allow-tools "${tools[@]}" --json "$out/$name.json" \
-       >"$out/$name.log" 2>&1; then
+       --eval-dir "$EVAL_DIR" --threshold 0.8 --scaffold --allow-tools "${tools[@]}" ${judge_args[@]+"${judge_args[@]}"} \
+       --json "$out/$name.json" >"$out/$name.log" 2>&1; then
     echo "  pass  $name"
   else
     echo "  FAIL  $name   (log: $out/$name.log)"
