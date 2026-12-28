@@ -22,6 +22,10 @@ A case tagged `boundary:AC-<n>` sits on one side of a rule that other cases pin 
 
 The llm graders run on the harness's default judge model. A case whose grader that judge can't call steadily can name a stronger one with a `judge:<alias>` tag (`haiku`, `sonnet` or `opus`): `eval-run.sh` passes it as `--judge-model` on every run of that case, the line stores it as the case's `judge`, and `trend` notes `judge changed: <case>` when a case's judge differs from the one on the last line of the same kind that ran it, so a score that moved with the judge isn't read as the skill changing. `validate_repo.py` fails any other alias, a misspelt judge tag (`Judge:sonnet`, `judges:sonnet`) and a case with more than one judge tag. Tag a case only after the default judge has misjudged identical saved replies, and keep a near-miss that must fail under the new judge too: a stronger judge can also be a more lenient one.
 
+## Kept traces
+
+The runner deletes each run's trace when the run ends, so a failure would otherwise be read from the final reply alone. `eval-run.sh` runs every case with `--keep-temp` and copies the trace of each run that scored below 0.8, or errored, next to the case's JSON in the run's results folder, as `<case>.<arm>-run<N>.trace.jsonl` (the base check's under `base/`, an experiment arm's under its arm folder). A run that passed keeps none, a failed run whose trace is missing is named in the case's `.log`, and every folder the runner kept is removed after its call, read-only scaffolds included. Results folders are gitignored: the traces stay on the machine that ran them.
+
 ## Reading a line
 
 | Field | Meaning |

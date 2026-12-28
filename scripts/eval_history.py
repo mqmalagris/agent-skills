@@ -31,6 +31,10 @@
   and `trend` notes a case whose judge changed since the last run of the same kind that ran it.
   eval_history.py judge --prompt P   # the alias, or nothing; exits 2 on a tag it can't pass on
 
+  Kept traces (plan 0037): eval-run.sh runs each case with --keep-temp, then
+  eval_history.py keep-traces --result CASE.json --dest DIR
+  copies the trace of each run below the threshold, or errored, to DIR/<case>.<arm>-run<N>.trace.jsonl.
+
 The result files are `claude plugin eval --json` outputs (one per case when the
 runner filters cases). Lines are written compact; the pre-push hook asks
 `covered` whether a passing line already covers the pushed content.
@@ -38,7 +42,10 @@ runner filters cases). Lines are written compact; the pre-push hook asks
 import argparse
 import datetime as dt
 import json
+import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -271,6 +278,79 @@ def judge_cmd(a):
     print(judge_tag(Path(a.prompt)) or "")
 
 
+# The folder the runner makes per run (claude plugin eval names it `claude-eval-XXXX`), holding out/trace.jsonl.
+RUNNER_TEMP_PREFIX = "claude-eval-"
+
+
+def drop_tree(path):
+    """Remove a folder the runner kept with --keep-temp. It seals its scaffold read-only (on Windows,
+    as read-only files), so everything is made writable first; a symlink is never followed, so
+    nothing outside the folder changes. Prints the folder when it can't be removed."""
+    def writable(p, mode):
+        try:
+            os.chmod(p, os.stat(p).st_mode | mode)
+        except OSError:
+            pass
+    if os.path.islink(path) or not os.path.isdir(path):
+        return
+    writable(path, stat.S_IRWXU)
+    for p, dirs, files in os.walk(path):
+        for d in dirs:
+            if not os.path.islink(os.path.join(p, d)):
+                writable(os.path.join(p, d), stat.S_IRWXU)
+        for f in files:
+            if not os.path.islink(os.path.join(p, f)):
+                writable(os.path.join(p, f), stat.S_IWUSR)
+    shutil.rmtree(path, ignore_errors=True)
+    if os.path.exists(path):
+        print(f"eval-run: couldn't remove the runner's kept folder {path}")
+
+
+def failed_or_errored(run):
+    """A run whose trace is worth keeping: it errored, or scored below the threshold (no score counts)."""
+    score = run.get("score")
+    return bool(run.get("error")) or not isinstance(score, (int, float)) or score < THRESHOLD
+
+
+def keep_traces(a):
+    """Copy the trace of each run that scored below the threshold, or errored, next to its case's
+    JSON as `<case>.<arm>-run<N>.trace.jsonl`, and name each such run whose trace is gone. Once every
+    run is handled, remove each `claude-eval-*` folder holding a trace, for a runner that kept it
+    outside the TMPDIR eval-run.sh gave it. Exits 0 whatever it finds: a missing trace or a result it
+    can't read changes no verdict (plan 0037)."""
+    try:
+        eval_result = json.loads(Path(a.result).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(eval_result, dict):
+        return
+    dest = Path(a.dest)
+    holders = set()
+    for case in eval_result.get("cases") or []:
+        arms = case.get("arms") if isinstance(case, dict) else None
+        for arm, runs in (arms.items() if isinstance(arms, dict) else []):
+            for n, run in enumerate(runs if isinstance(runs, list) else [], 1):
+                if not isinstance(run, dict):
+                    continue
+                trace = run.get("tracePath") if isinstance(run.get("tracePath"), str) else None
+                # The runner writes <tmp>/claude-eval-XXXX/out/trace.jsonl; take the nearest such folder.
+                holder = next((d for d in Path(trace).parents if d.name.startswith(RUNNER_TEMP_PREFIX)), None) \
+                    if trace else None
+                if holder:
+                    holders.add(holder)
+                if not failed_or_errored(run):
+                    continue
+                name = f"{case.get('name')}.{arm}-run{n}.trace.jsonl"
+                try:
+                    shutil.copyfile(trace, dest / name)
+                    print(f"eval-run: kept the trace of {arm} run {n}: {dest / name}")
+                except (OSError, TypeError) as e:
+                    print(f"eval-run: {arm} run {n} has no trace to keep ({trace or 'no tracePath'}: {e})")
+    # After the loop: two runs may share one holder, and the first must not take the second's trace.
+    for holder in sorted(holders):
+        drop_tree(holder)
+
+
 def skill_boundary_cases(skill):
     """{case: AC id} for every case of the skill tagged `boundary:AC-n`."""
     evals = ROOT / "skills" / skill / "evals"
@@ -461,6 +541,9 @@ def main():
     bc.add_argument("results", nargs="*")
     j = sub.add_parser("judge")
     j.add_argument("--prompt", required=True)
+    kt = sub.add_parser("keep-traces")
+    kt.add_argument("--result", required=True, help="one `claude plugin eval --json` output")
+    kt.add_argument("--dest", required=True, help="the folder the case's JSON is in")
     a = ap.parse_args()
     if a.cmd == "record":
         if a.experiment and not (a.arm and a.experiment_run and a.expected):
@@ -484,6 +567,8 @@ def main():
         sys.exit(boundary_check_cmd(a))
     elif a.cmd == "judge":
         judge_cmd(a)
+    elif a.cmd == "keep-traces":
+        keep_traces(a)
 
 
 if __name__ == "__main__":
