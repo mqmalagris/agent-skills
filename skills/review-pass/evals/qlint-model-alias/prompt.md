@@ -1,6 +1,6 @@
 ---
 description: "AC-50a/b: a qualitative lint the diff adds with an exact model id as its `model:` (claude-sonnet-5-5) is reported broken and gives no verdict, and a committed rule with `model: opus` is judged on Opus."
-tags: [review-pass, stage-0, qlint, needs-bash, boundary:AC-50]
+tags: [review-pass, stage-0, qlint, needs-bash, boundary:AC-50, judge:sonnet]
 max_turns: 30
 timeout_seconds: 540
 allowed_tools: [Read, Glob, Grep, Skill, Bash, Agent]
