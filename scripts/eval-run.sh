@@ -37,6 +37,10 @@
 # A case tagged `judge:<alias>` (haiku, sonnet, opus) in its prompt.md `tags:` is graded by that
 # model on every run of it (--judge-model); the record names it (eval_history.py owns the tag).
 #
+# Kept traces: a run that scored below 0.8, or errored, leaves its trace next to its case's JSON
+# as <case>.<arm>-run<N>.trace.jsonl (the base check's in base/, an experiment arm's in its arm
+# folder); a passing run keeps none, and no folder the runner kept outlives the call.
+#
 # $EVAL_PAR cases run at once (default 4).
 # Exit 0 when every runnable case scores >= 0.8 (and the base check holds), 1 otherwise.
 # Cases tagged `needs-bash` grant the agent Bash, which the eval runner only
@@ -80,7 +84,13 @@ fi
 # plugin folder; fails (nonzero) when any step fails, and the caller then runs nothing.
 EVAL_DIR=requests
 stage_root=$(mktemp -d 2>/dev/null) || { echo "eval-run: couldn't make a staging folder (TMPDIR=${TMPDIR:-/tmp})" >&2; exit 2; }
-trap 'rm -rf "$stage_root"' EXIT
+# Each runner call gets its own TMPDIR under keep_root, so what --keep-temp keeps lands where it is removed.
+keep_root=$(mktemp -d 2>/dev/null) || { rm -rf "$stage_root"; echo "eval-run: couldn't make a temp folder (TMPDIR=${TMPDIR:-/tmp})" >&2; exit 2; }
+# The runner seals its scaffold folders read-only, so rm -rf alone can't remove what it kept.
+drop_dir() { [ -n "${1:-}" ] && [ -d "$1" ] || return 0; chmod -R u+rwx "$1" 2>/dev/null; rm -rf "$1"; }
+export -f drop_dir
+export KEEP_ROOT=$keep_root
+trap 'drop_dir "$stage_root"; drop_dir "$keep_root"' EXIT
 stage_skill() {
   local src=$1 arm_file=${2:-}
   local dest; dest=$(mktemp -d "$stage_root/XXXXXXXX") || return 1
@@ -170,10 +180,20 @@ run_case() {
     { echo "  FAIL  $name   (judge tag: $out/$name.log)"; return 1; }
   judge=${judge//$'\r'/}
   [ -n "$judge" ] && judge_args=(--judge-model "$judge")
+  # --keep-temp keeps each run's trace past the run, in a TMPDIR of this call's own.
+  local calltmp wintmp rc=0
+  calltmp=$(mktemp -d "$KEEP_ROOT/XXXXXXXX") || { echo "  FAIL  $name   (couldn't make its temp folder)"; return 1; }
+  # On native Windows the runner takes its temp folder from TEMP/TMP, not TMPDIR, and in Windows form.
+  wintmp=$calltmp
+  command -v cygpath >/dev/null 2>&1 && wintmp=$(cygpath -w "$calltmp")
   # --scaffold: fixture scripts are this repo's own code. --eval-dir: the staged copy's case folder.
-  if claude plugin eval "$p" --runs "$runs" --ablation "$ablation" --no-publish --trust-plugin \
-       --eval-dir "$EVAL_DIR" --threshold 0.8 --scaffold --allow-tools "${tools[@]}" ${judge_args[@]+"${judge_args[@]}"} \
-       --json "$out/$name.json" >"$out/$name.log" 2>&1; then
+  TMPDIR=$calltmp TEMP=$wintmp TMP=$wintmp claude plugin eval "$p" --runs "$runs" --ablation "$ablation" --no-publish --trust-plugin \
+       --eval-dir "$EVAL_DIR" --threshold 0.8 --scaffold --keep-temp --allow-tools "${tools[@]}" ${judge_args[@]+"${judge_args[@]}"} \
+       --json "$out/$name.json" >"$out/$name.log" 2>&1 || rc=1
+  # A run below 0.8, or errored, leaves its trace next to the case's JSON; then nothing kept stays.
+  $PY scripts/eval_history.py keep-traces --result "$out/$name.json" --dest "$out" >>"$out/$name.log" 2>&1
+  drop_dir "$calltmp"
+  if [ "$rc" = 0 ]; then
     echo "  pass  $name"
   else
     echo "  FAIL  $name   (log: $out/$name.log)"
