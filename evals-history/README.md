@@ -31,6 +31,10 @@ The llm graders run on the harness's default judge model. A case whose grader th
 
 The runner deletes each run's trace when the run ends, so a failure would otherwise be read from the final reply alone. `eval-run.sh` runs every case with `--keep-temp` and copies the trace of each run that scored below 0.8, or errored, next to the case's JSON in the run's results folder, as `<case>.<arm>-run<N>.trace.jsonl` (the base check's under `base/`, an experiment arm's under its arm folder). A run that passed keeps none, a failed run whose trace is missing is named in the case's `.log`, and every folder the runner kept is removed after its call, read-only scaffolds included. Results folders are gitignored: the traces stay on the machine that ran them.
 
+## Skill load
+
+A run that never loads the skill under test proves nothing about the skill's text, even when its graders pass it: a prompt that spells out the steps gets the right answer from memory. So before keeping traces, `eval-run.sh` reads each `with` run's trace, and a run with no `Skill` tool call naming the skill under test (the staged copy's `<skill>:<skill>`, or the bare `<skill>`) whose result came back without an error scores 0, is counted under the case's `skill_not_loaded`, and keeps its trace like any failed run; the case's line in the run's output says the skill never loaded. A run with no readable trace (no file, or nothing in it that parses), or whose check crashed, scores 0 too, counted under `skill_not_checked`: a check that couldn't run never passes. The rescored result file says so in its `rescored` field. The skill's name reaches the check as an argument, never through the environment the agent under test inherits. Cases tagged `trigger`, which test whether the skill loads at all (including a case where not loading it is the right answer), are exempt, and `check_eval_edits.py` lists every case that gains the tag, a new one included, for the user to confirm. The `without` arm and the base check are exempt too: the base check asks whether a changed case can fail on the old text, and a run there that answers from memory still passes on it. With no `claude` on PATH, `eval-run.sh` exits 2 before running any case; under WSL, run it through a login shell (`bash -lc`) so `~/.local/bin` is on PATH.
+
 ## Reading a line
 
 | Field | Meaning |
@@ -39,11 +43,13 @@ The runner deletes each run's trace when the run ends, so a failure would otherw
 | `runs`, `ablation` | runs per case; `with-without` means a no-skill baseline arm ran too |
 | `cases.<name>.with` / `.without` | mean score per case with and without the skill, over the runs that didn't error |
 | `cases.<name>.runs`, `.failed_runs`, `.errors` | how many runs the case had in this line, how many the agent finished below 0.8, and how many errored (the runner failed, so the agent never ran) |
+| `cases.<name>.skill_not_loaded`, `.skill_not_checked` | how many of its `with` runs never loaded the skill, and how many had no readable trace, each scored 0 (see Skill load) |
 | `cases.<name>.retried`, `.retry_score` | the case got its one retry (see Retries), and what the retry scored (null when it errored); `runs` and `with` include the retry |
 | `cases.<name>.judge` | the judge model the case's `judge:` tag named; absent means the harness default |
 | `boundary` | the boundary check: its `base`, whether the skill text counted as changed (`text_changed`), each boundary case's AC id, and the cases `short` of 3 runs or with a `failed` run |
 | `mean_delta` | what the skill adds over the bare model (only with a baseline) |
 | `skipped` | `needs-bash` cases that could not run on that machine (native Windows) |
+| `missing` | cases `eval-run.sh` ran that left no result file (the runner crashed, or the skill-load check couldn't rescore it); the line fails |
 | `base`, `base_checked`, `passes_on_base` | with `--base`: the commit the added or changed cases also ran against, and which of them pass there (each carries the `passes-on-base` tag) |
 
 Compare like with like: a 1-run line is a smoke check, a 3-run line with a baseline is the one to quote. Scores come from runs on the recording machine's model, so `claude` (the CLI version) is recorded as well.

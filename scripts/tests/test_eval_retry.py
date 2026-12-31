@@ -34,11 +34,17 @@ kind = "retry" if "/retry/" in str(out) else "base" if "/base/" in str(out) else
 with open(os.environ["FAKE_CALLS"], "a") as fh:
     fh.write(json.dumps({"case": case, "kind": kind, "runs": runs, "ablation": ablation, "out": str(out)}) + "\n")
 
+# Like a real trace, the run calls the Skill tool for the skill under test (the staged copy's plugin
+# is named after it); "noskill" leaves the call out (ledger item 0025).
+skill_call = {} if spec.get("mode") == "noskill" else {"type": "assistant", "message": {"content": [
+    {"type": "tool_use", "id": "toolu_fake", "name": "Skill", "input": {"skill": prompt.parents[2].name + ":" + prompt.parents[2].name}},
+    {"type": "tool_result", "tool_use_id": "toolu_fake", "content": "Launching skill"}]}}
+
 def one_run(arm, i):
     d = tempfile.mkdtemp(prefix="claude-eval-")
     (Path(d) / "out").mkdir()
     trace = Path(d) / "out" / "trace.jsonl"
-    trace.write_text(json.dumps({"case": case, "arm": arm, "run": i, "kind": kind}) + "\n")
+    trace.write_text(json.dumps({"case": case, "arm": arm, "run": i, "kind": kind, **skill_call}) + "\n")
     key = arm if arm == "without" else {"retry": "retry", "base": "base"}.get(kind, "with")
     scores = spec.get(key, [])
     s = scores[i] if i < len(scores) else 1.0

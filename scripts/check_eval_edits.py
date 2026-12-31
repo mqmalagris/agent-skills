@@ -13,7 +13,9 @@ a failing case green without the skill getting better, so each is listed:
 - a case the branch added: every file added, changed or deleted since the
   first commit that touched the case, committed or not;
 - any case whose prompt.md `tags:` gained `passes-on-base` since <ref>: that
-  tag lets a case that can't fail through eval-run.sh's base check.
+  tag lets a case that can't fail through eval-run.sh's base check;
+- any case whose prompt.md `tags:` gained `trigger` since <ref>, a new case
+  included: that tag turns off the check that a run loaded the skill.
 
 What this can't see: an edit folded into the commit that added a case (an
 amend or squash). eval-run.sh --base covers that: a new case that can't fail
@@ -46,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from review_base import NoReviewBase, review_base
 
 BASE_TAG = "passes-on-base"  # eval_history.py's base check reads the same tag
+TRIGGER_TAG = "trigger"      # eval_history.py's skill-load check skips a case with this tag
 
 
 def git(*args, check=True):
@@ -214,7 +217,8 @@ def main():
         if case and case not in existed_at_base and git("cat-file", "-e", f"{base}:{case}", check=False).returncode == 0:
             existed_at_base[case] = case
 
-    existing, added_later, tagged = set(), set(), set()
+    existing, added_later = set(), set()
+    gained = {BASE_TAG: set(), TRIGGER_TAG: set()}
     for st, path, old in rows:
         case = case_dir(path)
         if case and case in existed_at_base and Path(case).is_dir():
@@ -228,12 +232,14 @@ def main():
 
     for case in sorted({case_dir(p) for _, p, _ in rows if case_dir(p)}):
         prompt = Path(case) / "prompt.md"
-        if not prompt.is_file() or BASE_TAG not in tags(prompt.read_text(encoding="utf-8")):
+        now = tags(prompt.read_text(encoding="utf-8")) if prompt.is_file() else set()
+        if not now & set(gained):
             continue
         at_base = existed_at_base.get(case)
-        before = git("show", f"{base}:{at_base}/prompt.md", check=False).stdout if at_base else ""
-        if BASE_TAG not in tags(before):
-            tagged.add(case)
+        before = tags(git("show", f"{base}:{at_base}/prompt.md", check=False).stdout if at_base else "")
+        for tag in gained:
+            if tag in now and tag not in before:
+                gained[tag].add(case)
 
     head_list = Path(EXEMPT_FILE).read_text(encoding="utf-8") if Path(EXEMPT_FILE).is_file() else ""
     base_list = git("show", f"{base}:{EXEMPT_FILE}", check=False).stdout
@@ -243,7 +249,8 @@ def main():
     sections = [
         (f"Eval files of cases that existed at {base[:8]}, changed since:", existing),
         ("Eval files of cases this branch added, changed after the commit that added the case:", added_later),
-        (f"Cases that gained the `{BASE_TAG}` tag (they pass eval-run.sh's base check without failing on the old text):", tagged),
+        (f"Cases that gained the `{BASE_TAG}` tag (they pass eval-run.sh's base check without failing on the old text):", gained[BASE_TAG]),
+        (f"Cases that gained the `{TRIGGER_TAG}` tag (eval-run.sh doesn't check that their runs loaded the skill):", gained[TRIGGER_TAG]),
         (f"Skills added to {EXEMPT_FILE} {EXEMPT_NAME} since {base[:8]} (each turns the worker-brief check off for that skill):", new_exempt),
         (f"Words added to {EXEMPT_FILE} {LEAK_NAME} since {base[:8]} (each lets a case hand the candidate a word that names the run):", new_leak_ok),
     ]

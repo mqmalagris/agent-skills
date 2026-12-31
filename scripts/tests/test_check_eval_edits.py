@@ -169,6 +169,31 @@ class CheckEvalEdits(EvalRepo):
         self.assertIn("passes-on-base", r.stdout)
         self.assertIn("skills/demo/evals/new-case", r.stdout)
 
+    def test_new_case_tagged_trigger_is_listed(self):
+        # A trigger tag turns off eval-run.sh's skill-load check, so even a case added with it is the user's call.
+        write(self.repo, "skills/demo/evals/new-case/prompt.md", "---\ntags: [demo, trigger]\n---\nNew.\n")
+        self.commit("add a case the skill-load check skips")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("gained the `trigger` tag", r.stdout)
+        self.assertIn("skills/demo/evals/new-case", r.stdout)
+
+    def test_existing_case_that_gains_trigger_is_listed_under_it(self):
+        write(self.repo, "skills/demo/evals/old-case/prompt.md", "---\ntags: [demo, trigger]\n---\nOld.\n")
+        r = self.check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        section = r.stdout.split("gained the `trigger` tag", 1)[1]
+        self.assertIn("skills/demo/evals/old-case", section)
+
+    def test_case_tagged_trigger_at_the_base_is_not_listed_for_it(self):
+        write(self.repo, "skills/demo/evals/old-case/prompt.md", "---\ntags: [demo, trigger]\n---\nOld.\n")
+        self.commit("tag it")
+        self.base = git(self.repo, "rev-parse", "HEAD").strip()
+        write(self.repo, "skills/demo/notes.md", "not an eval input\n")
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("trigger", r.stdout)
+
     def test_block_list_tag_counts(self):
         write(self.repo, "skills/demo/evals/new-case/prompt.md", "---\ntags:\n  - demo\n  - \"passes-on-base\"\n---\nNew.\n")
         self.commit("block list")

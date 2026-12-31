@@ -35,8 +35,19 @@ with open(os.environ["FAKE_LOG"], "a") as fh:
 if os.environ.get("FAKE_NO_RESULT") == prompt.parent.name:
     sys.exit(1)
 score = 1.0 if os.environ["FAKE_PASS_TEXT"] in skill_md else 0.0
+# Like the real runner, each run leaves a trace in a claude-eval-* folder, and it calls the Skill tool for
+# the skill under test (ledger item 0025: a run with no readable trace, or no such call, scores 0).
+def trace_path():
+    import tempfile
+    d = Path(tempfile.mkdtemp(prefix="claude-eval-"))
+    (d / "out").mkdir()
+    s = prompt.parents[2].name
+    (d / "out" / "trace.jsonl").write_text(json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "toolu_fake", "name": "Skill", "input": {"skill": s + ":" + s}},
+        {"type": "tool_result", "tool_use_id": "toolu_fake", "content": "Launching skill"}]}}) + "\n")
+    return str(d / "out" / "trace.jsonl")
 out.write_text(json.dumps({"claudeVersion": "fake", "startedAt": "2026-12-24T00:00:00Z",
-    "cases": [{"name": prompt.parent.name, "arms": {"with": [{"score": score}] * runs}}]}))
+    "cases": [{"name": prompt.parent.name, "arms": {"with": [{"score": score, "tracePath": trace_path()}] * runs}}]}))
 sys.exit(0 if score >= 0.8 else 1)
 '''
 
