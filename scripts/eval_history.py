@@ -35,6 +35,14 @@
   eval_history.py keep-traces --result CASE.json --dest DIR
   copies the trace of each run below the threshold, or errored, to DIR/<case>.<arm>-run<N>.trace.jsonl.
 
+  Retries (plan 0039): a failing case with exactly one failed run, or every run errored, gets one
+  retry in the same eval-run.sh call; it passes the line when the retry scores >= 0.8 (case_passes).
+  A case that came back with fewer runs than asked for gets none and fails.
+  eval_history.py retry-cases --dir DIR --runs N CASE ...                     # the cases to retry
+  eval_history.py suite-check --dir DIR --runs N [--retry-dir DIR/retry] CASE ...   # exit status, retries included
+  `record --retry-result FILE` (repeatable) marks those runs as the retry; a case retried on the
+  previous non-experiment line too gets a warning from `record` and `trend`.
+
 The result files are `claude plugin eval --json` outputs (one per case when the
 runner filters cases). Lines are written compact; the pre-push hook asks
 `covered` whether a passing line already covers the pushed content.
@@ -67,18 +75,25 @@ def mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
-def collect(results):
+def collect(results, retries=()):
     """(cases, claude version, start time) from result files. Every run of a case counts, across
-    files: a recheck adds runs, it doesn't replace them."""
-    arms, claude, started = {}, None, None
-    for f in results:
+    files: a recheck adds runs, it doesn't replace them. `retries` are the result files of
+    eval-run.sh's one retry per case: their with-arm run counts as a run too, and marks the case
+    `retried` with the retry's own score (None when the retry errored)."""
+    arms, claude, started, retried = {}, None, None, {}
+    for f in [*results, *retries]:
         r = json.loads(Path(f).read_text(encoding="utf-8"))
         claude = claude or r.get("claudeVersion")
         started = min(filter(None, [started, r.get("startedAt")]), default=None)
         for c in r.get("cases", []):
             w, o = arms.setdefault(c["name"], ([], []))
-            w += c["arms"].get("with", [])
-            o += c["arms"].get("without", [])
+            got = c["arms"].get("with", [])
+            w += got
+            if f in retries:
+                if got:
+                    retried[c["name"]] = None if got[-1].get("error") else got[-1]["score"]
+            else:
+                o += c["arms"].get("without", [])
     if not arms:
         sys.exit("eval_history: no case results found; nothing recorded")
     cases = {}
@@ -94,12 +109,99 @@ def collect(results):
             "runs": len(w),
             "failed_runs": sum(1 for x in w if failed_run(x)),
             **({"errors": errs} if errs else {}),
+            **({"retried": True, "retry_score": retried[name]} if name in retried else {}),
         }
     return cases, claude, started
 
 
+def case_passes(c):
+    """A case passes a line when its mean over the runs that didn't error is THRESHOLD or more, or
+    when it was retried, exactly one earlier run failed and the retry scored THRESHOLD or more. Its
+    `with` stays the mean of every run, the failed one included, so the trend still shows the miss."""
+    if c["with"] is None:
+        return False
+    if c["with"] >= THRESHOLD:
+        return True
+    rs = c.get("retry_score") if c.get("retried") else None
+    if rs is None or rs < THRESHOLD:
+        return False
+    return c["failed_runs"] == 1   # the retry passed, so every failed run came before it
+
+
+def needs_retry(c):
+    """eval-run.sh gives a failing case one retry when exactly one of its runs failed, or when every
+    run errored (the runner failed, so the agent never ran). A case that already passes gets none:
+    a low retry score could only pull a passing mean down."""
+    if case_passes(c):
+        return False
+    return c["failed_runs"] == 1 or (c["runs"] > 0 and c.get("errors", 0) == c["runs"])
+
+
+def short_of(c, runs):
+    """True when a case came back with fewer runs than eval-run.sh asked for (the runner stopped
+    early): what didn't run can't count toward a pass."""
+    return c["runs"] < runs
+
+
+def case_results(d, names):
+    """{case: its result file in folder d} for the named cases that have one."""
+    return {n: Path(d) / f"{n}.json" for n in names if (Path(d) / f"{n}.json").is_file()}
+
+
+def retry_cases(a):
+    """The named cases (eval-run.sh's plain cases, never a boundary case in force) that get one retry."""
+    found = case_results(a.dir, a.cases)
+    if found:
+        for name, c in collect([str(f) for f in found.values()])[0].items():
+            if name in found and not short_of(c, a.runs) and needs_retry(c):
+                print(name)
+
+
+def suite_check(a):
+    """eval-run.sh's exit status for its plain cases, under case_passes: 0 when every named case passes,
+    its retry included. A case with no result (the runner crashed before writing one) or with fewer
+    runs than asked for (before its retry) fails: what didn't run never counts as passed."""
+    found = case_results(a.dir, a.cases)
+    retries = case_results(a.retry_dir, found) if a.retry_dir else {}
+    first = collect([str(f) for f in found.values()])[0] if found else {}
+    cases = collect([str(f) for f in found.values()], [str(f) for f in retries.values()])[0] if found else {}
+    bad = []
+    for name in a.cases:
+        c = cases.get(name)
+        if c is None:
+            bad.append(name)
+            print(f"  not run  {name}   (no result)")
+        elif short_of(first[name], a.runs):
+            bad.append(name)
+            print(f"  short    {name}   {first[name]['runs']} of {a.runs} run(s) came back; the rest didn't run")
+        elif not case_passes(c):
+            bad.append(name)
+        elif c.get("retried") and c["with"] < THRESHOLD:
+            print(f"  retried  {name}   one run failed, its retry scored {c['retry_score']}: passes")
+    return 1 if bad else 0
+
+
+def last_suite_line(path, skill):
+    """The skill's last non-experiment line in a history file, or None."""
+    p = Path(path)
+    if not p.is_file():
+        return None
+    rows = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    return next((r for r in reversed(rows) if r.get("skill") == skill and not r.get("experiment")), None)
+
+
+def repeat_retries(prev, cases):
+    """The cases retried on this line and on the previous non-experiment line too."""
+    if not prev:
+        return []
+    return sorted(k for k, v in cases.items() if v.get("retried") and prev.get("cases", {}).get(k, {}).get("retried"))
+
+
+REPEAT_RETRY = "retried on 2 lines in a row: steady this case"
+
+
 def record(a):
-    cases, claude, started = collect(a.results)
+    cases, claude, started = collect(a.results, a.retry_result)
     for name, c in cases.items():
         judge = judge_tag(ROOT / "skills" / a.skill / "evals" / name / "prompt.md")
         if judge:
@@ -122,7 +224,8 @@ def record(a):
         "skipped": sorted(a.skipped.split()) if a.skipped else [],
         "mean_with": round(mean(withs), 3) if withs else None,
         "mean_delta": round(mean(deltas), 3) if deltas else None,
-        "passed": all(w >= THRESHOLD for w in withs) and all(c["with"] is not None for c in cases.values()),
+        # A case short of its runs fails here as in suite-check, so the line agrees with the exit status.
+        "passed": all(case_passes(c) and not short_of(c, a.runs) for c in cases.values()),
     }
     if a.base_result:
         b = json.loads(Path(a.base_result).read_text(encoding="utf-8"))
@@ -146,6 +249,10 @@ def record(a):
             line["missing"] = missing
         if missing or any(c["runs"] - c.get("errors", 0) < a.runs for c in cases.values()):
             line["incomplete"] = True
+    else:
+        # Warn only: a case that keeps needing its retry is one to steady, but the line still passes.
+        for k in repeat_retries(last_suite_line(a.out, a.skill), cases):
+            print(f"  {k}: {REPEAT_RETRY}")
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("a", encoding="utf-8", newline="\n") as fh:
@@ -167,6 +274,7 @@ def trend(a):
         # blinded or not -> {case: its judge on the last line of that kind that ran it}. Per case, not
         # per line: a case a line skipped (needs-bash on native Windows) keeps its judge from before.
         judges = {}
+        last_suite = None   # the last non-experiment line, for the repeat retry warning
         for r in rows:
             low = [k for k, v in r["cases"].items() if v["with"] is not None and v["with"] < THRESHOLD]
             d = "" if r["mean_delta"] is None else f"{r['mean_delta']:+.2f}"
@@ -189,6 +297,8 @@ def trend(a):
                 prev[blinded] = r
             if not r.get("experiment"):
                 judges.setdefault(blinded, {}).update({k: v.get("judge") for k, v in r["cases"].items()})
+                note += "".join(f"  {k}: {REPEAT_RETRY}" for k in repeat_retries(last_suite, r["cases"]))
+                last_suite = r
             with_ = "  n/a" if r["mean_with"] is None else f"{r['mean_with']:>5.2f}"
             print(f"  {r['date']:<20} {str(r['version']):<8} {r['tree'][:7]:<8} {r['runs']:>4} "
                   f"{with_} {d:>6} {change:>7}  {'yes' if r['passed'] else 'NO ':<4}  {', '.join(low) or '-'}{skip}{note}")
@@ -512,6 +622,8 @@ def main():
     r.add_argument("--arm", default=None)
     r.add_argument("--experiment-run", default=None, help="one id shared by every arm of one experiment run")
     r.add_argument("--expected", default="", help="with --experiment: the cases the arm should have run, space-separated")
+    r.add_argument("--retry-result", action="append", default=[],
+                   help="one result file of eval-run.sh's retry of a case (repeatable)")
     r.add_argument("results", nargs="+")
     pr = sub.add_parser("prereg")
     pr.add_argument("--skill", required=True)
@@ -544,6 +656,15 @@ def main():
     kt = sub.add_parser("keep-traces")
     kt.add_argument("--result", required=True, help="one `claude plugin eval --json` output")
     kt.add_argument("--dest", required=True, help="the folder the case's JSON is in")
+    rc = sub.add_parser("retry-cases")
+    rc.add_argument("--dir", required=True, help="the results folder holding <case>.json")
+    rc.add_argument("--runs", type=int, required=True, help="the runs per case eval-run.sh asked for")
+    rc.add_argument("cases", nargs="*")
+    sc = sub.add_parser("suite-check")
+    sc.add_argument("--dir", required=True, help="the results folder holding <case>.json")
+    sc.add_argument("--runs", type=int, required=True, help="the runs per case eval-run.sh asked for")
+    sc.add_argument("--retry-dir", default=None, help="the folder holding the retries' <case>.json")
+    sc.add_argument("cases", nargs="*")
     a = ap.parse_args()
     if a.cmd == "record":
         if a.experiment and not (a.arm and a.experiment_run and a.expected):
@@ -569,6 +690,10 @@ def main():
         judge_cmd(a)
     elif a.cmd == "keep-traces":
         keep_traces(a)
+    elif a.cmd == "retry-cases":
+        retry_cases(a)
+    elif a.cmd == "suite-check":
+        sys.exit(suite_check(a))
 
 
 if __name__ == "__main__":

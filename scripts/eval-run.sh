@@ -41,8 +41,12 @@
 # as <case>.<arm>-run<N>.trace.jsonl (the base check's in base/, an experiment arm's in its arm
 # folder); a passing run keeps none, and no folder the runner kept outlives the call.
 #
+# Retries: a failing case with exactly one failed run, or every run errored, runs once more in this call
+# (retry/ in the results folder) and passes when the retry scores >= 0.8; boundary cases in force,
+# the base check and experiment arms get none (eval_history.py owns the rule).
+#
 # $EVAL_PAR cases run at once (default 4).
-# Exit 0 when every runnable case scores >= 0.8 (and the base check holds), 1 otherwise.
+# Exit 0 when every runnable case passes, its retry included (and the base check holds), 1 otherwise.
 # Cases tagged `needs-bash` grant the agent Bash, which the eval runner only
 # allows where an OS sandbox exists (Linux, macOS, WSL2); on native Windows
 # they are skipped and listed, and the record says which were skipped.
@@ -261,8 +265,24 @@ if [ "${#cases[@]}" -gt 0 ]; then
   sdir=$(stage_skill "skills/$skill") || { echo "eval-run: couldn't stage $skill; nothing run" >&2; exit 2; }
 fi
 if [ "${#plain[@]}" -gt 0 ]; then
+  # The plain cases' status comes from suite-check below, after their one retry, not from this pass.
   staged_prompts "$sdir" "${plain[@]}" |
-    xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$runs" "$ablation" "$sandbox" "$out" || status=1
+    xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$runs" "$ablation" "$sandbox" "$out" || :
+  pnames=()
+  for p in "${plain[@]}"; do pnames+=("$(basename "$(dirname "$p")")"); done
+  # One retry, with arm only, for a failing case with exactly one failed run or every run errored
+  # (eval_history.py owns the rule). Boundary cases in force, the base check and experiments get none.
+  retry_out=$($PY scripts/eval_history.py retry-cases --dir "$out" --runs "$runs" -- "${pnames[@]}") ||
+    { echo "eval-run: couldn't list the cases to retry" >&2; exit 2; }
+  retry=()
+  for c in ${retry_out//$'\r'/}; do retry+=("skills/$skill/evals/$c/prompt.md"); done
+  if [ "${#retry[@]}" -gt 0 ]; then
+    echo "eval-run: ${#retry[@]} case(s) get one retry"
+    mkdir -p "$out/retry"
+    staged_prompts "$sdir" "${retry[@]}" |
+      xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} 1 none "$sandbox" "$out/retry" || :
+  fi
+  $PY scripts/eval_history.py suite-check --dir "$out" --runs "$runs" --retry-dir "$out/retry" -- "${pnames[@]}" || status=1
 fi
 if [ "${#boundary[@]}" -gt 0 ]; then
   staged_prompts "$sdir" "${boundary[@]}" |
@@ -329,9 +349,13 @@ fi
 
 if [ "$record" = 1 ] && [ "${#cases[@]}" -gt 0 ]; then
   mkdir -p evals-history
+  retry_args=()
+  shopt -s nullglob
+  for f in "$out"/retry/*.json; do retry_args+=(--retry-result "$f"); done
+  shopt -u nullglob
   $PY scripts/eval_history.py record --skill "$skill" --tree "$tree" --runs "$runs" \
     --ablation "$ablation" --skipped "${skipped[*]:-}" --out "evals-history/$skill.jsonl" --blinded ${base_args[@]+"${base_args[@]}"} \
-    "$out"/*.json && echo "eval-run: recorded -> evals-history/$skill.jsonl"
+    ${retry_args[@]+"${retry_args[@]}"} "$out"/*.json && echo "eval-run: recorded -> evals-history/$skill.jsonl"
 fi
 
 exit $status

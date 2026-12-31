@@ -172,7 +172,8 @@ class EvalRunTraces(unittest.TestCase):
 
     def test_ac_95a_failed_run_keeps_its_trace_and_passing_run_none(self):
         r = self.run_eval("demo", "--runs", "2", spec={"c1": {"with": [1.0, 0.5]}})
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        # One failed run of two gets one retry (plan 0039), which this fake scores 1.0: the case passes.
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.traces(), ["c1.with-run2.trace.jsonl"])
         kept = json.loads((self.out_dir() / "c1.with-run2.trace.jsonl").read_text())
         self.assertEqual((kept["case"], kept["arm"], kept["run"]), ("c1", "with", 1))
@@ -200,7 +201,7 @@ class EvalRunTraces(unittest.TestCase):
     def test_ac_96a_no_folder_survives_passing_or_failing_runs(self):
         r = self.run_eval("demo", spec={"c1": {"with": [0.0]}})
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertEqual(len(self.runner_folders()), 2)
+        self.assertEqual(len(self.runner_folders()), 3)   # c1, its one retry (plan 0039), c2
         self.assertEqual(self.traces(), ["c1.with-run1.trace.jsonl"])   # the passing c2 keeps none
         self.assert_no_folder_left()
 
