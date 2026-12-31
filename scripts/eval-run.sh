@@ -45,6 +45,12 @@
 # (retry/ in the results folder) and passes when the retry scores >= 0.8; boundary cases in force,
 # the base check and experiment arms get none (eval_history.py owns the rule).
 #
+# Skill load (ledger item 0025): a with run whose trace holds no Skill call naming the skill, or has no
+# readable trace, scores 0 whatever its graders said, and its trace is kept; a case tagged `trigger`, the
+# without arm and the base check are exempt.
+#
+# With no `claude` on PATH it exits 2 before running anything (under WSL, use a login shell: bash -lc).
+#
 # $EVAL_PAR cases run at once (default 4).
 # Exit 0 when every runnable case passes, its retry included (and the base check holds), 1 otherwise.
 # Cases tagged `needs-bash` grant the agent Bash, which the eval runner only
@@ -119,6 +125,12 @@ done
 [ -n "$PY" ] || { echo "eval-run: python 3 not found" >&2; exit 2; }
 export PY   # run_case runs in xargs subshells and reads each case's judge tag with it
 
+# Every case runs through `claude plugin eval`; without it each one fails in turn, the whole suite long.
+command -v claude >/dev/null 2>&1 || {
+  echo "eval-run: claude not found on PATH; nothing run. Under WSL, run through a login shell (bash -lc) so ~/.local/bin is on PATH" >&2
+  exit 2
+}
+
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sandbox=0 ;; *) sandbox=1 ;; esac
 
 # Content hash of the skill as it will be committed (.gitignore'd results
@@ -174,7 +186,9 @@ echo "eval-run: $skill  ${#cases[@]} case(s) x ${runs} run(s)  ablation=$ablatio
 [ "${#boundary[@]}" -gt 0 ] && echo "eval-run: ${#boundary[@]} boundary case(s) x ${bruns} run(s): the skill text changed"
 
 run_case() {
-  local p=$1 runs=$2 ablation=$3 sandbox=$4 out=$5
+  # $6 names the skill for the skill-load check; empty for the base check. An argument, not an exported
+  # variable: the agent under test inherits run_case's environment, and must not learn the skill's name.
+  local p=$1 runs=$2 ablation=$3 sandbox=$4 out=$5 skill=${6:-}
   local name; name=$(basename "$(dirname "$p")")
   local tools=(Write)
   [ "$sandbox" = 1 ] && tools+=(Bash)
@@ -195,9 +209,28 @@ run_case() {
        --eval-dir "$EVAL_DIR" --threshold 0.8 --scaffold --keep-temp --allow-tools "${tools[@]}" ${judge_args[@]+"${judge_args[@]}"} \
        --json "$out/$name.json" >"$out/$name.log" 2>&1 || rc=1
   # A run below 0.8, or errored, leaves its trace next to the case's JSON; then nothing kept stays.
-  $PY scripts/eval_history.py keep-traces --result "$out/$name.json" --dest "$out" >>"$out/$name.log" 2>&1
+  # A with run that never loaded the skill scores 0 there (ledger item 0025), whatever its graders said.
+  # $skill is empty for the base check, which asks about the old text, not whether the skill loaded.
+  local kt=0 skill_args=()
+  [ -n "$skill" ] && skill_args=(--skill "$skill" --prompt "$p")
+  $PY scripts/eval_history.py keep-traces --result "$out/$name.json" --dest "$out" ${skill_args[@]+"${skill_args[@]}"} \
+    >>"$out/$name.log" 2>&1 || kt=$?
   drop_dir "$calltmp"
-  if [ "$rc" = 0 ]; then
+  if [ "$kt" != 0 ] && [ "$kt" != 3 ] && [ -n "$skill" ] && [ -f "$out/$name.json" ]; then
+    # The check itself failed, so it didn't run: `unchecked` scores every with run 0, as one it couldn't read
+    # would, unless the case is exempt (eval_history.py's skill_check_exempt decides, for both). If even that
+    # fails, the result goes, and the case with it: record names it missing.
+    echo "eval-run: keep-traces failed (exit $kt): the skill load wasn't checked and no trace was kept" >>"$out/$name.log"
+    if $PY scripts/eval_history.py unchecked --result "$out/$name.json" --prompt "$p" >>"$out/$name.log" 2>&1; then
+      grep -q '"rescored"' "$out/$name.json" && kt=3 || kt=0
+    else
+      rm -f "$out/$name.json"; kt=3
+    fi
+  fi
+  if [ "$kt" = 3 ]; then
+    echo "  FAIL  $name   (a run never loaded the skill, or the check couldn't run; log: $out/$name.log)"
+    return 1
+  elif [ "$rc" = 0 ]; then
     echo "  pass  $name"
   else
     echo "  FAIL  $name   (log: $out/$name.log)"
@@ -239,7 +272,7 @@ if [ -n "$experiment" ]; then
     echo "eval-run: experiment $experiment arm $arm  ${#cases[@]} case(s) x $trials trial(s)"
     # A case failing in an arm is the experiment's data, not a failed run: the scores go to the record.
     staged_prompts "${sdirs[$i]}" "${cases[@]}" |
-      xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$trials" none "$sandbox" "$out/$arm" || :
+      xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$trials" none "$sandbox" "$out/$arm" "$skill" || :
     shopt -s nullglob
     aresults=("$out/$arm"/*.json)
     shopt -u nullglob
@@ -267,7 +300,7 @@ fi
 if [ "${#plain[@]}" -gt 0 ]; then
   # The plain cases' status comes from suite-check below, after their one retry, not from this pass.
   staged_prompts "$sdir" "${plain[@]}" |
-    xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$runs" "$ablation" "$sandbox" "$out" || :
+    xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$runs" "$ablation" "$sandbox" "$out" "$skill" || :
   pnames=()
   for p in "${plain[@]}"; do pnames+=("$(basename "$(dirname "$p")")"); done
   # One retry, with arm only, for a failing case with exactly one failed run or every run errored
@@ -280,13 +313,13 @@ if [ "${#plain[@]}" -gt 0 ]; then
     echo "eval-run: ${#retry[@]} case(s) get one retry"
     mkdir -p "$out/retry"
     staged_prompts "$sdir" "${retry[@]}" |
-      xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} 1 none "$sandbox" "$out/retry" || :
+      xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} 1 none "$sandbox" "$out/retry" "$skill" || :
   fi
   $PY scripts/eval_history.py suite-check --dir "$out" --runs "$runs" --retry-dir "$out/retry" -- "${pnames[@]}" || status=1
 fi
 if [ "${#boundary[@]}" -gt 0 ]; then
   staged_prompts "$sdir" "${boundary[@]}" |
-    xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$bruns" "$ablation" "$sandbox" "$out" || status=1
+    xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} "$bruns" "$ablation" "$sandbox" "$out" "$skill" || status=1
 fi
 for c in ${skipped[@]+"${skipped[@]}"}; do
   echo "  skip  $c   (needs-bash: no OS sandbox on native Windows; run under WSL2/Linux)"
@@ -337,7 +370,7 @@ if [ -n "$base" ]; then
       bsdir=$(stage_skill "$btmp/skills/$skill") || { rm -rf "$btmp"; echo "eval-run: couldn't stage the base copy" >&2; exit 2; }
       rm -rf "$btmp"
       printf '%s\n' "${bcases[@]}" | sed "s|^|$bsdir/$EVAL_DIR/|; s|\$|/prompt.md|" |
-        xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} 1 none "$sandbox" "$bdir" >/dev/null || :
+        xargs -P "$par" -I{} bash -c 'run_case "$@"' _ {} 1 none "$sandbox" "$bdir" "" >/dev/null || :
       rm -rf "$(dirname "$bsdir")"
     fi
     $PY scripts/eval_history.py base-check --skill "$skill" --results "$bdir" --out "$bdir/_base.json" \
@@ -352,10 +385,18 @@ if [ "$record" = 1 ] && [ "${#cases[@]}" -gt 0 ]; then
   retry_args=()
   shopt -s nullglob
   for f in "$out"/retry/*.json; do retry_args+=(--retry-result "$f"); done
+  rresults=("$out"/*.json)
   shopt -u nullglob
-  $PY scripts/eval_history.py record --skill "$skill" --tree "$tree" --runs "$runs" \
-    --ablation "$ablation" --skipped "${skipped[*]:-}" --out "evals-history/$skill.jsonl" --blinded ${base_args[@]+"${base_args[@]}"} \
-    ${retry_args[@]+"${retry_args[@]}"} "$out"/*.json && echo "eval-run: recorded -> evals-history/$skill.jsonl"
+  if [ "${#rresults[@]}" -eq 0 ]; then
+    echo "eval-run: no case produced a result; nothing recorded (logs: $out)" >&2
+    status=1
+  else
+    # --expected: a case that ran but left no result fails the line, instead of dropping out of it.
+    ran=$(for p in "${cases[@]}"; do basename "$(dirname "$p")"; done | tr '\n' ' ')
+    $PY scripts/eval_history.py record --skill "$skill" --tree "$tree" --runs "$runs" \
+      --ablation "$ablation" --skipped "${skipped[*]:-}" --out "evals-history/$skill.jsonl" --blinded ${base_args[@]+"${base_args[@]}"} \
+      --expected "$ran" ${retry_args[@]+"${retry_args[@]}"} "${rresults[@]}" && echo "eval-run: recorded -> evals-history/$skill.jsonl"
+  fi
 fi
 
 exit $status

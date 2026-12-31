@@ -40,13 +40,19 @@ def drop(d):
             os.chmod(os.path.join(p, x), 0o700)
     shutil.rmtree(d)
 
+# Like a real trace, the run calls the Skill tool for the skill under test (the staged copy's plugin
+# is named after it); "noskill" leaves the call out (ledger item 0025).
+skill_call = {} if spec.get("mode") == "noskill" else {"type": "assistant", "message": {"content": [
+    {"type": "tool_use", "id": "toolu_fake", "name": "Skill", "input": {"skill": prompt.parents[2].name + ":" + prompt.parents[2].name}},
+    {"type": "tool_result", "tool_use_id": "toolu_fake", "content": "Launching skill"}]}}
+
 def one_run(arm, i):
     d = tempfile.mkdtemp(prefix="claude-eval-", dir=where)
     with open(os.environ["FAKE_LOG"], "a") as fh:
         fh.write(d + "\n")
     (Path(d) / "out").mkdir()
     trace = Path(d) / "out" / "trace.jsonl"
-    trace.write_text(json.dumps({"case": case, "arm": arm, "run": i, "base": base}) + "\n")
+    trace.write_text(json.dumps({"case": case, "arm": arm, "run": i, "base": base, **skill_call}) + "\n")
     scaffold = Path(d) / "scaffold"
     scaffold.mkdir()
     (scaffold / "repo.txt").write_text("x")
@@ -324,7 +330,7 @@ class EvalRunTraces(unittest.TestCase):
             self.assertEqual(self.traces(out / arm), ["c1.with-run1.trace.jsonl"], arm)
         self.assert_no_folder_left()
 
-    def test_ac_98a_missing_trace_is_named_in_the_log_and_changes_nothing(self):
+    def test_ac_98a_missing_trace_is_named_in_the_log(self):
         r = self.run_eval("demo", spec={"c1": {"mode": "notrace", "with": [0.0]}})
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r"FAIL\s+c1")

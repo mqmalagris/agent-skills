@@ -34,6 +34,10 @@
   Kept traces (plan 0037): eval-run.sh runs each case with --keep-temp, then
   eval_history.py keep-traces --result CASE.json --dest DIR
   copies the trace of each run below the threshold, or errored, to DIR/<case>.<arm>-run<N>.trace.jsonl.
+  With --skill S [--prompt P] (ledger item 0025) it first fails each with run whose trace holds no
+  Skill call naming S, or with no readable trace: score 0, `skillNotLoaded` or `skillNotChecked` in the
+  result file, exit 3; `record` counts them as the case's `skill_not_loaded` / `skill_not_checked`. A case
+  tagged `trigger` is exempt (check_eval_edits.py lists each case that gains the tag).
 
   Retries (plan 0039): a failing case with exactly one failed run, or every run errored, gets one
   retry in the same eval-run.sh call; it passes the line when the retry scores >= 0.8 (case_passes).
@@ -82,7 +86,10 @@ def collect(results, retries=()):
     `retried` with the retry's own score (None when the retry errored)."""
     arms, claude, started, retried = {}, None, None, {}
     for f in [*results, *retries]:
-        r = json.loads(Path(f).read_text(encoding="utf-8"))
+        try:
+            r = json.loads(Path(f).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            sys.exit(f"eval_history: can't read result file {f}: {e}")
         claude = claude or r.get("claudeVersion")
         started = min(filter(None, [started, r.get("startedAt")]), default=None)
         for c in r.get("cases", []):
@@ -101,6 +108,8 @@ def collect(results, retries=()):
         # An errored run (the runner failed, the agent never ran) is not run: its score stays out of
         # the means. A case whose every run errored has no mean, and record fails it as not run.
         errs = sum(1 for x in w if x.get("error"))
+        unloaded = sum(1 for x in w if x.get("skillNotLoaded"))
+        unchecked = sum(1 for x in w if x.get("skillNotChecked"))
         cw = [x["score"] for x in w if not x.get("error")]
         co = [x["score"] for x in o if not x.get("error")]
         cases[name] = {
@@ -109,6 +118,8 @@ def collect(results, retries=()):
             "runs": len(w),
             "failed_runs": sum(1 for x in w if failed_run(x)),
             **({"errors": errs} if errs else {}),
+            **({"skill_not_loaded": unloaded} if unloaded else {}),
+            **({"skill_not_checked": unchecked} if unchecked else {}),
             **({"retried": True, "retry_score": retried[name]} if name in retried else {}),
         }
     return cases, claude, started
@@ -250,6 +261,12 @@ def record(a):
         if missing or any(c["runs"] - c.get("errors", 0) < a.runs for c in cases.values()):
             line["incomplete"] = True
     else:
+        # A case eval-run.sh ran that left no result (the runner crashed) never drops out of the line.
+        missing = sorted(set(a.expected.split()) - set(cases))
+        if missing:
+            line["missing"] = missing
+            line["passed"] = False
+            print(f"eval_history: no result for {', '.join(missing)}: the line fails")
         # Warn only: a case that keeps needing its retry is one to steady, but the line still passes.
         for k in repeat_retries(last_suite_line(a.out, a.skill), cases):
             print(f"  {k}: {REPEAT_RETRY}")
@@ -276,7 +293,11 @@ def trend(a):
         judges = {}
         last_suite = None   # the last non-experiment line, for the repeat retry warning
         for r in rows:
-            low = [k for k, v in r["cases"].items() if v["with"] is not None and v["with"] < THRESHOLD]
+            low = [k for k, v in r["cases"].items() if v["with"] is not None and v["with"] < THRESHOLD
+                   and not case_passes(v)]
+            # Below the threshold on its mean, but its one retry passed it (plan 0039): not a failing case.
+            saved = sorted(k for k, v in r["cases"].items() if v["with"] is not None and v["with"] < THRESHOLD
+                           and case_passes(v))
             d = "" if r["mean_delta"] is None else f"{r['mean_delta']:+.2f}"
             skip = f"  (+{len(r['skipped'])} skipped)" if r.get("skipped") else ""
             blinded = r.get("blinded") is True
@@ -301,7 +322,8 @@ def trend(a):
                 last_suite = r
             with_ = "  n/a" if r["mean_with"] is None else f"{r['mean_with']:>5.2f}"
             print(f"  {r['date']:<20} {str(r['version']):<8} {r['tree'][:7]:<8} {r['runs']:>4} "
-                  f"{with_} {d:>6} {change:>7}  {'yes' if r['passed'] else 'NO ':<4}  {', '.join(low) or '-'}{skip}{note}")
+                  f"{with_} {d:>6} {change:>7}  {'yes' if r['passed'] else 'NO ':<4}  {', '.join(low) or '-'}"
+                  f"{'  retried: ' + ', '.join(saved) if saved else ''}{skip}{note}")
 
 
 def git(*args, check=True):
@@ -422,12 +444,80 @@ def failed_or_errored(run):
     return bool(run.get("error")) or not isinstance(score, (int, float)) or score < THRESHOLD
 
 
+# Cases tagged `trigger` test whether the skill loads at all; their graders judge that, so the
+# skill-load check (ledger item 0025) leaves them alone.
+TRIGGER_TAG = "trigger"
+
+
+def skill_check_exempt(prompt):
+    """The one place that decides whether a case skips the skill-load check: it does when its prompt.md
+    carries the `trigger` tag. keep-traces and the unchecked fallback both ask here."""
+    return bool(prompt) and Path(prompt).is_file() and TRIGGER_TAG in tags(Path(prompt).read_text(encoding="utf-8"))
+
+
+def unchecked(a):
+    """eval-run.sh's fallback when keep-traces itself failed: the skill-load check didn't run, so every
+    with run that didn't error scores 0 as skillNotChecked, unless the case is exempt."""
+    if skill_check_exempt(a.prompt):
+        return
+    p = Path(a.result)
+    r = json.loads(p.read_text(encoding="utf-8"))
+    for c in r.get("cases") or []:
+        for run in (c.get("arms") or {}).get("with") or []:
+            if isinstance(run, dict) and not run.get("error"):
+                run.update(score=0.0, passed=False, skillNotChecked=True)
+    r["rescored"] = "skill-load check (ledger item 0025) failed to run: with runs scored 0, aggregates predate it"
+    p.write_text(json.dumps(r), encoding="utf-8")
+
+
+def loaded_skill(trace, skill):
+    """True when the trace holds a `Skill` tool call naming the skill under test (the staged copy's
+    `<skill>:<skill>`, or the bare `<skill>`) whose tool_result came back without an error; False when it
+    holds none; None when there's no trace to read: no file, or no line in it that parses as an event."""
+    try:
+        lines = Path(trace).read_text(encoding="utf-8").splitlines()
+    except (OSError, TypeError, ValueError):
+        return None
+    names, events, calls, results = (skill, f"{skill}:{skill}"), 0, set(), {}
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        events += isinstance(event, dict)
+        message = event.get("message") if isinstance(event, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and block.get("name") == "Skill":
+                called = block.get("input", {}).get("skill") if isinstance(block.get("input"), dict) else None
+                if called in names:
+                    calls.add(block.get("id"))
+            elif block.get("type") == "tool_result":
+                results.setdefault(block.get("tool_use_id"), []).append(bool(block.get("is_error")))
+    # A call counts once its result came back without an error: an unknown skill name, say, loads nothing.
+    if any(not err for c in calls for err in results.get(c, [])):
+        return True
+    return False if events else None
+
+
+SKILL_NOT_LOADED = 3   # keep-traces' exit status when it failed a run for never loading the skill
+
+
 def keep_traces(a):
     """Copy the trace of each run that scored below the threshold, or errored, next to its case's
     JSON as `<case>.<arm>-run<N>.trace.jsonl`, and name each such run whose trace is gone. Once every
     run is handled, remove each `claude-eval-*` folder holding a trace, for a runner that kept it
     outside the TMPDIR eval-run.sh gave it. Exits 0 whatever it finds: a missing trace or a result it
-    can't read changes no verdict (plan 0037)."""
+    can't read changes no verdict (plan 0037).
+
+    With --skill (ledger item 0025), first: a `with` run that didn't error and whose trace holds no
+    `Skill` call naming the skill scores 0 and is marked `skillNotLoaded` in the result file, so every
+    later step counts it as failed. One with no readable trace scores 0 too, marked `skillNotChecked`:
+    a check that couldn't run never passes. keep-traces then exits SKILL_NOT_LOADED. A case tagged
+    `trigger` (in --prompt) and the `without` arm are left as they are; check_eval_edits.py lists every
+    case that gains that tag, for the user to confirm."""
     try:
         eval_result = json.loads(Path(a.result).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -435,6 +525,10 @@ def keep_traces(a):
     if not isinstance(eval_result, dict):
         return
     dest = Path(a.dest)
+    skill = getattr(a, "skill", None)
+    if skill and skill_check_exempt(a.prompt):
+        skill = None
+    unloaded = 0
     holders = set()
     for case in eval_result.get("cases") or []:
         arms = case.get("arms") if isinstance(case, dict) else None
@@ -448,6 +542,16 @@ def keep_traces(a):
                     if trace else None
                 if holder:
                     holders.add(holder)
+                if skill and arm == "with" and not run.get("error"):
+                    loaded = loaded_skill(trace, skill) if trace else None
+                    if loaded is False:
+                        run.update(score=0.0, passed=False, skillNotLoaded=True)
+                        unloaded += 1
+                        print(f"eval-run: with run {n} never loaded the skill {skill}: it scores 0")
+                    elif loaded is None:
+                        run.update(score=0.0, passed=False, skillNotChecked=True)
+                        unloaded += 1
+                        print(f"eval-run: with run {n} has no readable trace, so the skill load wasn't checked: it scores 0")
                 if not failed_or_errored(run):
                     continue
                 name = f"{case.get('name')}.{arm}-run{n}.trace.jsonl"
@@ -459,6 +563,11 @@ def keep_traces(a):
     # After the loop: two runs may share one holder, and the first must not take the second's trace.
     for holder in sorted(holders):
         drop_tree(holder)
+    if unloaded:
+        # The runner's own aggregates still count the old scores; collect reads only the runs.
+        eval_result["rescored"] = "skill-load check (ledger item 0025): runs rescored, aggregates are the runner's"
+        Path(a.result).write_text(json.dumps(eval_result), encoding="utf-8")
+        sys.exit(SKILL_NOT_LOADED)
 
 
 def skill_boundary_cases(skill):
@@ -621,7 +730,8 @@ def main():
     r.add_argument("--experiment", default=None, help="the prereg id this arm belongs to")
     r.add_argument("--arm", default=None)
     r.add_argument("--experiment-run", default=None, help="one id shared by every arm of one experiment run")
-    r.add_argument("--expected", default="", help="with --experiment: the cases the arm should have run, space-separated")
+    r.add_argument("--expected", default="", help="the cases that should have a result, space-separated: "
+                   "with --experiment, the arm's; otherwise the suite's, and one missing fails the line")
     r.add_argument("--retry-result", action="append", default=[],
                    help="one result file of eval-run.sh's retry of a case (repeatable)")
     r.add_argument("results", nargs="+")
@@ -656,6 +766,11 @@ def main():
     kt = sub.add_parser("keep-traces")
     kt.add_argument("--result", required=True, help="one `claude plugin eval --json` output")
     kt.add_argument("--dest", required=True, help="the folder the case's JSON is in")
+    kt.add_argument("--skill", help="fail each with run that never loaded this skill (ledger item 0025)")
+    kt.add_argument("--prompt", help="the case's prompt.md: a case tagged trigger is exempt")
+    un = sub.add_parser("unchecked", help="score a result's with runs 0 when keep-traces failed (eval-run.sh)")
+    un.add_argument("--result", required=True)
+    un.add_argument("--prompt", required=True, help="the case's prompt.md: a case tagged trigger is exempt")
     rc = sub.add_parser("retry-cases")
     rc.add_argument("--dir", required=True, help="the results folder holding <case>.json")
     rc.add_argument("--runs", type=int, required=True, help="the runs per case eval-run.sh asked for")
@@ -690,6 +805,8 @@ def main():
         judge_cmd(a)
     elif a.cmd == "keep-traces":
         keep_traces(a)
+    elif a.cmd == "unchecked":
+        unchecked(a)
     elif a.cmd == "retry-cases":
         retry_cases(a)
     elif a.cmd == "suite-check":
