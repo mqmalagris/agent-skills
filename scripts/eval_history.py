@@ -55,6 +55,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -470,34 +471,134 @@ def unchecked(a):
     p.write_text(json.dumps(r), encoding="utf-8")
 
 
+MIN_EVIDENCE = 30   # a line of SKILL.md's body this long, found in a tool's output, shows the file was read
+
+
+def canon(path):
+    """A path in one form for comparing: forward slashes, `/c/...` as `c:/...`, a lower-case drive letter,
+    normalized. Git Bash's `/tmp`, which maps to a Windows folder the trace doesn't name, stays as it is."""
+    p = str(path).replace("\\", "/")
+    m = re.match(r"^/([A-Za-z])(/|$)", p)
+    if m:
+        p = f"{m.group(1)}:/{p[3:]}"
+    p = posixpath.normpath(p)
+    return p[0].lower() + p[1:] if re.match(r"^[A-Za-z]:", p) else p
+
+
+def absolute(path):
+    """An absolute path in canon form; None for a relative one, whose folder the check doesn't follow."""
+    path = str(path)
+    return canon(path) if path.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[/\\]", path) else None
+
+
+def staged_plugin(event, skill):
+    """(raw path, canonical path) of the plugin under test, from the trace's init event: the `plugins` entry
+    named after the skill and staged inline (`source` ending in `@inline`). None when there's none: an
+    installed copy with the same name isn't the text under test."""
+    if not (isinstance(event, dict) and event.get("type") == "system" and event.get("subtype") == "init"):
+        return None
+    named = [p for p in event.get("plugins") or [] if isinstance(p, dict) and p.get("name") == skill
+             and p.get("path") not in (None, "", "builtin") and str(p.get("source") or "").endswith("@inline")]
+    return (str(named[0]["path"]), canon(named[0]["path"])) if named else None
+
+
+def skill_body_lines(plugin):
+    """The lines of the staged SKILL.md's body (its frontmatter left out) long enough to count as evidence
+    of a read; empty when the file can't be read, so nothing counts."""
+    try:
+        lines = (Path(plugin) / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return set()
+    if lines and lines[0].strip() == "---":
+        ends = [i for i, l in enumerate(lines[1:], 1) if l.strip() == "---"]
+        lines = lines[ends[0] + 1:] if ends else []
+    return {l.strip() for l in lines if len(l.strip()) >= MIN_EVIDENCE}
+
+
+# The only Bash command that counts as a read of the staged SKILL.md: the whole command is one `cat`, `head`
+# or `tail` (numeric options only) of that file, named by its absolute path, or as `SKILL.md` or `./SKILL.md`
+# after a `cd` to the staged plugin's absolute path and `&&` (after a `;`, a failed cd would read the file in
+# the folder the shell was in). No path may hold a `..` segment, which the comparison would fold away. Anything more (another part, a pipe, a redirect, a
+# comment, a variable, another program) counts for nothing: shell can reach another copy of the skill, or
+# print text the agent typed, in more ways than a parser can follow, so a read done that way scores 0, which
+# is the safe side to be wrong on. The pattern backtracks at most once per option, so a long command
+# (a heredoc, a blob) matches in linear time.
+# A word: single-quoted, double-quoted with nothing the shell would expand, or bare with no shell syntax in
+# it (a backslash included: the shell drops it as an escape, while canon reads it as a folder separator).
+_WORD = r"""'[^'\n]*'|"[^"$`\\\n]*"|[^\s'"\\;&|<>()$`*?\[\]{}#!~]+"""
+BASH_READ = re.compile(
+    rf"[ \t]*(?:cd[ \t]+(?P<dir>{_WORD})[ \t]*&&[ \t]*)?(?:cat|head|tail)"
+    rf"(?:[ \t]+-n?[0-9]+|[ \t]+-n[ \t]+[0-9]+)*[ \t]+(?P<file>{_WORD})[ \t]*")
+
+
+def bash_reads_staged(command, staged):
+    """Whether the Bash command is exactly a read of the staged SKILL.md (BASH_READ)."""
+    m = BASH_READ.fullmatch(command)
+    if not m:
+        return False
+    file, folder = m.group("file").strip("\"'"), (m.group("dir") or "").strip("\"'")
+    if ".." in re.split(r"[/\\]", file) + re.split(r"[/\\]", folder):
+        return False
+    if m.group("dir") is None:
+        return absolute(file) == staged
+    folder = absolute(folder)
+    return file in ("SKILL.md", "./SKILL.md") and folder is not None and canon(f"{folder}/SKILL.md") == staged
+
+
+def result_text(block):
+    """A tool_result's output as one string, whether its content is a string or a list of text blocks."""
+    content = block.get("content")
+    if isinstance(content, list):
+        return "\n".join(str(c.get("text", "")) for c in content if isinstance(c, dict))
+    return str(content or "")
+
+
 def loaded_skill(trace, skill):
-    """True when the trace holds a `Skill` tool call naming the skill under test (the staged copy's
-    `<skill>:<skill>`, or the bare `<skill>`) whose tool_result came back without an error; False when it
-    holds none; None when there's no trace to read: no file, or no line in it that parses as an event."""
+    """True when the trace shows the skill under test loaded: a `Skill` tool call naming it (the staged
+    copy's `<skill>:<skill>`, or the bare `<skill>`) whose tool_result came back without an error, or a read
+    of the staged copy's SKILL.md whose output holds a line of that file's body: a Read of exactly that
+    path, or a Bash command that is exactly a read of it (bash_reads_staged). The plugin comes from the
+    init event and the body from the staged file; with either missing, only a Skill call counts. False when it holds none; None when
+    there's no trace to read: no file, or no line in it that parses as an event."""
     try:
         lines = Path(trace).read_text(encoding="utf-8").splitlines()
     except (OSError, TypeError, ValueError):
         return None
-    names, events, calls, results = (skill, f"{skill}:{skill}"), 0, set(), {}
+    names, events, calls, reads, results = (skill, f"{skill}:{skill}"), 0, set(), set(), {}
+    plugin = staged = None
     for line in lines:
         try:
             event = json.loads(line)
         except ValueError:
             continue
         events += isinstance(event, dict)
+        found = None if plugin else staged_plugin(event, skill)
+        if found:
+            plugin, staged = found[0], f"{found[1]}/SKILL.md"
         message = event.get("message") if isinstance(event, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
                 continue
+            tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
             if block.get("type") == "tool_use" and block.get("name") == "Skill":
-                called = block.get("input", {}).get("skill") if isinstance(block.get("input"), dict) else None
-                if called in names:
+                if tool_input.get("skill") in names:
                     calls.add(block.get("id"))
+            elif block.get("type") == "tool_use" and block.get("name") == "Read" and staged:
+                if tool_input.get("file_path") and canon(tool_input["file_path"]) == staged:
+                    reads.add(block.get("id"))
+            elif block.get("type") == "tool_use" and block.get("name") == "Bash" and staged:
+                if bash_reads_staged(str(tool_input.get("command") or ""), staged):
+                    reads.add(block.get("id"))
             elif block.get("type") == "tool_result":
-                results.setdefault(block.get("tool_use_id"), []).append(bool(block.get("is_error")))
+                text = result_text(block)
+                results.setdefault(block.get("tool_use_id"), []).append((bool(block.get("is_error")), text))
     # A call counts once its result came back without an error: an unknown skill name, say, loads nothing.
-    if any(not err for c in calls for err in results.get(c, [])):
+    if any(not err for c in calls for err, _ in results.get(c, [])):
+        return True
+    # A read counts on what came back: a missing file, or a read of only the frontmatter, returns no body line.
+    body = skill_body_lines(plugin) if reads else set()
+    if any(l in text for r in reads for _, text in results.get(r, []) for l in body):
         return True
     return False if events else None
 
