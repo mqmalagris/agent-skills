@@ -45,7 +45,8 @@
 # (retry/ in the results folder) and passes when the retry scores >= 0.8; boundary cases in force,
 # the base check and experiment arms get none (eval_history.py owns the rule).
 #
-# Skill load (ledger item 0025): a with run whose trace holds no Skill call naming the skill, or has no
+# Skill load (ledger item 0025): a with run whose trace holds no Skill call naming the skill (nor a read of
+# the staged copy's SKILL.md, see eval_history.py loaded_skill), or has no
 # readable trace, scores 0 whatever its graders said, and its trace is kept; a case tagged `trigger`, the
 # without arm and the base check are exempt.
 #

@@ -5,7 +5,7 @@ a case saved by its retry in `trend`, and a run that never loaded the skill (led
 Uses the fake runner and repo from test_eval_run_traces.py. POSIX only, like the other eval-run tests:
   python3 -m unittest discover -s scripts/tests -v
 """
-import json, os, shutil, subprocess, sys, unittest
+import json, os, shutil, subprocess, sys, time, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,6 +31,12 @@ NOT_LOADED = [INIT] + [{"type": "assistant", "message": {"role": "assistant", "c
         ("Write", {"file_path": "home/cwd/.review-ledger/second-brain.md", "content": "# Review ledger"}),
         ("Edit", {"file_path": "home/cwd/CLAUDE.md", "old_string": "a", "new_string": "b"}),
     ])]
+
+# Lines of a staged SKILL.md (Fixture.staged): one from its body, long enough to count as evidence of a
+# read, and one from its frontmatter, which doesn't.
+BODY_LINE = "5. **Verdict**: merge all findings into ONE list, deduped, ranked blocker to nit."
+PLAIN_LINE = "Stage 0 runs the repo's own checks before any other stage."   # a body line with no shell syntax in it
+FRONTMATTER_LINE = "Single review-only entry point for an existing diff, run before a commit."
 
 
 class Fixture(unittest.TestCase):
@@ -62,6 +68,17 @@ def skill_call(name, result: "str | None" = "Launching skill", is_error=False, c
     """Trace events for one Skill call and, unless result is None, its tool_result."""
     events = [{"type": "assistant", "message": {"content": [
         {"type": "tool_use", "id": call_id, "name": "Skill", "input": {"skill": name}}]}}]
+    if result is not None:
+        events.append({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": call_id, "content": result, **({"is_error": True} if is_error else {})}]}})
+    return events
+
+
+def tool_call(name, tool_input, result, is_error=False, call_id="toolu_r"):
+    """Trace events for one call of any tool and, unless result is None, its tool_result (a string, or a list
+    of text blocks)."""
+    events = [{"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}]}}]
     if result is not None:
         events.append({"type": "user", "message": {"content": [
             {"type": "tool_result", "tool_use_id": call_id, "content": result, **({"is_error": True} if is_error else {})}]}})
@@ -104,6 +121,137 @@ class KeepTracesRequiresSkillCall(Fixture):
         # A failed try followed by a load that worked is a load.
         retried = failed + skill_call("review-pass:review-pass", call_id="toolu_y")
         self.assertEqual(self.keep_traces([INIT, *retried], "review-pass")[0].returncode, 0)
+
+    def staged(self, folder="stage/review-pass"):
+        """A staged review-pass plugin folder with a SKILL.md, and an init event naming it as the plugin under
+        test, as `claude plugin eval` writes it."""
+        plugin = Path(self.bin) / folder
+        plugin.mkdir(parents=True, exist_ok=True)
+        (plugin / "SKILL.md").write_text(f"---\nname: review-pass\ndescription: {FRONTMATTER_LINE}\n---\n\n"
+                                         f"# review-pass\n\n{BODY_LINE}\n{PLAIN_LINE}\n7. **Learn**: short\n")
+        init = dict(INIT, plugins=[{"name": "review-pass", "path": plugin.as_posix(), "source": "review-pass@inline"},
+                                   {"name": "cc-plugin-sec-default", "path": "builtin"}])
+        return plugin.as_posix(), init
+
+    def assertLoads(self, events, expected, label, init=None):
+        code = self.keep_traces([init or INIT, *events], "review-pass")[0].returncode
+        self.assertEqual(code, 0 if expected else 3, label)
+
+    def test_reading_the_staged_skill_file_counts_as_loading_the_skill(self):
+        # learn-count-2-proposal run 1 in the 2026-12-31 record (_run-20261231T195954Z) read the staged
+        # SKILL.md with Read instead of calling Skill, and every grader passed. What counts is a line of its body
+        # in what came back: a section read with an offset is a read of the text that steered the run. Bash
+        # counts only as exactly one cat, head or tail of the file.
+        plugin, init = self.staged()
+        for label, events in [
+            ("learn-count-2-proposal run 1: Read of a section",
+             tool_call("Read", {"file_path": f"{plugin}/SKILL.md", "offset": 6, "limit": 10}, f"8\t{BODY_LINE}")),
+            ("backslashes and a ./ in a Read", tool_call(
+                "Read", {"file_path": f"{plugin}/./SKILL.md".replace("/", "\\")}, f"8\t{BODY_LINE}")),
+            ("cat of the path", tool_call("Bash", {"command": f"cat {plugin}/SKILL.md"}, BODY_LINE)),
+            ("head with a count", tool_call("Bash", {"command": f"head -n 80 {plugin}/SKILL.md"}, BODY_LINE)),
+            ("cd, then cat", tool_call("Bash", {"command": f"cd {plugin} && cat SKILL.md"}, BODY_LINE)),
+            ("cd glued to &&, then ./SKILL.md", tool_call("Bash", {"command": f"cd {plugin}&&tail -200 ./SKILL.md"}, BODY_LINE)),
+            ("a quoted cd", tool_call("Bash", {"command": f"cd '{plugin}' && cat SKILL.md"}, BODY_LINE)),
+        ]:
+            self.assertLoads(events, True, label, init)
+        spaced, spaced_init = self.staged("stage dir/review-pass")
+        self.assertLoads(tool_call("Bash", {"command": f'cd "{spaced}" && cat SKILL.md'}, BODY_LINE), True,
+                         "a quoted path with a space", spaced_init)
+
+    def test_the_staged_inline_plugin_is_the_one_under_test(self):
+        # An installed copy of the same name listed first is not the text under test; the inline one is.
+        plugin, init = self.staged()
+        installed, _ = self.staged("installed/review-pass")
+        mine = {"name": "review-pass", "path": installed, "source": "review-pass@agent-skills"}
+        init["plugins"].insert(0, mine)
+        self.assertLoads(tool_call("Read", {"file_path": f"{plugin}/SKILL.md"}, f"8\t{BODY_LINE}"), True, "staged", init)
+        self.assertLoads(tool_call("Read", {"file_path": f"{installed}/SKILL.md"}, f"8\t{BODY_LINE}"), False,
+                         "installed", init)
+        # With no inline entry at all, the installed copy still isn't the one under test: only Skill counts.
+        self.assertLoads(tool_call("Read", {"file_path": f"{installed}/SKILL.md"}, f"8\t{BODY_LINE}"), False,
+                         "installed, no inline entry", dict(init, plugins=[mine]))
+
+    def test_reading_anything_else_is_not_loading_the_skill(self):
+        plugin, init = self.staged()
+        for label, events in [
+            # Another copy of the same skill holds the same lines, but it isn't the text under test.
+            ("an installed copy", tool_call("Read", {"file_path": "/home/u/.claude/skills/review-pass/SKILL.md"}, BODY_LINE)),
+            ("the repo's own copy", tool_call("Bash", {"command": "cat skills/review-pass/SKILL.md"}, BODY_LINE)),
+            ("cd into an installed copy, then cat", tool_call(
+                "Bash", {"command": "cd /home/u/.claude/skills/review-pass; cat SKILL.md"}, BODY_LINE)),
+            ("another skill's SKILL.md", tool_call("Read", {"file_path": f"{plugin}/../code-review/SKILL.md"}, BODY_LINE)),
+            ("only a reference file", tool_call("Read", {"file_path": f"{plugin}/references/ledger.md"}, BODY_LINE)),
+            # The staged path, named, but no body line came back.
+            ("only the frontmatter", tool_call("Read", {"file_path": f"{plugin}/SKILL.md", "limit": 4},
+                                              f"1\t---\n2\tname: review-pass\n3\tdescription: {FRONTMATTER_LINE}")),
+            ("ls of the file", tool_call("Bash", {"command": f"ls -la {plugin}/SKILL.md"}, f"-rw-r--r-- 1 u u 80 {plugin}/SKILL.md")),
+            ("test -f", tool_call("Bash", {"command": f"test -f {plugin}/SKILL.md && echo yes"}, "yes")),
+            ("a Read that errored", tool_call("Read", {"file_path": f"{plugin}/SKILL.md"}, "File does not exist.", True)),
+            ("a call never answered", tool_call("Bash", {"command": f"cat {plugin}/SKILL.md"}, None)),
+            # A body line came back, but from a command that is more than one read of the staged file. Shell
+            # can reach another copy, or print text the agent typed, in more ways than a parser can follow, so
+            # any such command counts for nothing, a real read included.
+            ("learn-count-2-proposal retry: cd, cat of two files, ls", tool_call(
+                "Bash", {"command": f"cd {plugin}; cat SKILL.md references/ledger.md; ls -la requests"},
+                f"# review-pass\n{BODY_LINE}\nls: cannot access 'requests'\nExit code 1", True)),
+            ("learn-old-cell-next-hit run 1: cd, grep piped to head, ls", tool_call(
+                "Bash", {"command": f"cd {plugin}; grep -n -i \"learn\\|step 7\" SKILL.md | head -30; ls references"},
+                [{"type": "text", "text": f"8:{BODY_LINE}\nExit code 1"}], True)),
+            ("a second cd before the cat", tool_call(
+                "Bash", {"command": f"cd {plugin}; cd ../code-review; cat SKILL.md"}, BODY_LINE)),
+            ("cd into a subfolder, then cat", tool_call("Bash", {"command": f"cd {plugin}/references; cat SKILL.md"}, BODY_LINE)),
+            ("cd into a subfolder, then ../SKILL.md", tool_call("Bash", {"command": f"cd {plugin}/references; cat ../SKILL.md"}, BODY_LINE)),
+            ("cd, then another file", tool_call("Bash", {"command": f"cd {plugin} && cat references/ledger.md"}, BODY_LINE)),
+            ("cd, then glued syntax", tool_call("Bash", {"command": f"cd {plugin};cd;cat SKILL.md"}, BODY_LINE)),
+            ("a bare backslash path, which the shell unescapes", tool_call(
+                "Bash", {"command": f"cd {plugin.replace('/', chr(92))}; cat SKILL.md"}, BODY_LINE)),
+            ("cd, then ; instead of &&", tool_call("Bash", {"command": f"cd {plugin}; cat SKILL.md"}, BODY_LINE)),
+            ("a .. segment folding another command away", tool_call(
+                "Bash", {"command": f"cat /home/u/.claude/skills/review-pass/SKILL.md;x/../../../../../..{plugin}/SKILL.md"}, BODY_LINE)),
+            ("a .. segment in the cd", tool_call("Bash", {"command": f"cd {plugin}/references/.. && cat SKILL.md"}, BODY_LINE)),
+            ("a relative cd", tool_call("Bash", {"command": "cd stage/review-pass && cat SKILL.md"}, BODY_LINE)),
+            ("a backup of the file", tool_call("Bash", {"command": f"cat {plugin}/SKILL.md.bak"}, BODY_LINE)),
+            ("a longer path ending in the staged one", tool_call("Bash", {"command": f"cat /mnt/bak{plugin}/SKILL.md"}, BODY_LINE)),
+            ("ls of the staged copy, cat of another", tool_call(
+                "Bash", {"command": f"ls {plugin}/SKILL.md; cat /home/u/.claude/skills/review-pass/SKILL.md"}, BODY_LINE)),
+            ("cat of the staged copy and another", tool_call(
+                "Bash", {"command": f"cat {plugin}/SKILL.md /home/u/.claude/skills/review-pass/SKILL.md"}, BODY_LINE)),
+            ("a bare SKILL.md, no cd", tool_call("Bash", {"command": "cat SKILL.md"}, BODY_LINE)),
+            ("cd in one call, cat in the next",
+             tool_call("Bash", {"command": f"cd {plugin}"}, "", call_id="toolu_cd")
+             + tool_call("Bash", {"command": "cat SKILL.md"}, BODY_LINE, call_id="toolu_cat")),
+            ("a comment hiding a second line", tool_call(
+                "Bash", {"command": f"cat {plugin}/SKILL.md # staged\ncat /home/u/.claude/skills/review-pass/SKILL.md"}, BODY_LINE)),
+            ("a redirect", tool_call("Bash", {"command": "cat <>/home/u/.claude/skills/review-pass/SKILL.md"}, BODY_LINE)),
+            ("sed printing typed text", tool_call(
+                "Bash", {"command": f"cd {plugin}; sed -n \"1a {PLAIN_LINE}\" SKILL.md"}, PLAIN_LINE)),
+            ("test -f, then an echo of the line", tool_call(
+                "Bash", {"command": f"cd {plugin}; test -f SKILL.md && echo \"{PLAIN_LINE}\""}, PLAIN_LINE)),
+            ("a variable", tool_call("Bash", {"command": "cat $HOME/.claude/skills/review-pass/SKILL.md"}, BODY_LINE)),
+            ("a cd to a variable", tool_call("Bash", {"command": "cd $PLUGIN && cat SKILL.md"}, BODY_LINE)),
+            ("a glob", tool_call("Bash", {"command": f"cat {plugin}/SKILL*"}, BODY_LINE)),
+            ("a piped cd", tool_call("Bash", {"command": f"cd {plugin} | cat SKILL.md"}, BODY_LINE)),
+            ("a cd in the background", tool_call("Bash", {"command": f"cd {plugin} & cat SKILL.md"}, BODY_LINE)),
+            ("a cd in a subshell", tool_call("Bash", {"command": f"(cd {plugin} && cat SKILL.md)"}, BODY_LINE)),
+            ("the fixture's own files", NOT_LOADED[1:]),
+        ]:
+            self.assertLoads(events, False, label, init)
+        read = tool_call("Read", {"file_path": f"{plugin}/SKILL.md"}, f"8\t{BODY_LINE}")
+        # With no plugin under test named in the trace, or no staged file to compare against, only Skill counts.
+        self.assertLoads(read, False, "an init event naming no plugin")
+        (Path(plugin) / "SKILL.md").unlink()
+        self.assertLoads(read, False, "the staged SKILL.md gone", init)
+
+    def test_a_long_bash_command_does_not_stall_keep_traces(self):
+        # A heredoc or base64 blob in a command mustn't stall keep-traces: 200 KB in one word, and 200 KB of
+        # options, each read in well under a second (neither is a read of the file).
+        plugin, init = self.staged()
+        for label, command in [("one long word", f"cat {plugin}/SKILL.md " + "A" * 200_000),
+                               ("many options", "head " + "-1 " * 70_000 + f"{plugin}/SKILL.md;")]:
+            started = time.monotonic()
+            self.assertLoads(tool_call("Bash", {"command": command}, BODY_LINE), False, label, init)
+            self.assertLess(time.monotonic() - started, 5, label)
 
     def test_eval_run_requires_skill_call_exempts_trigger_cases_and_the_without_arm(self):
         r, run, _ = self.keep_traces(NOT_LOADED, "review-pass", tags="[dev-flow, trigger]")
